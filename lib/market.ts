@@ -329,11 +329,38 @@ export class MarketEngine {
     return any;
   }
 
+  /** symbols whose quote came from the labelled offline demo generator (lib/offlineDemo.ts) — never saved as a snapshot, replaced by the first real batch */
+  readonly fallback = new Set<string>();
+  /** Offline demo quotes for symbols / indices that have none yet. Raises no alerts, does not count as a fetch, never overwrites a real quote. */
+  ingestFallback(rows: YahooRow[], t: number): boolean {
+    let any = false;
+    for (const r of rows) {
+      if (r.isIndex) {
+        if (!this.indices.find((i) => i.id === r.symbol)?.loaded) {
+          this.ingestIndex(r);
+          this.fallback.add(`idx:${r.symbol}`);
+          any = true;
+        }
+      } else if (!this.quotes.has(r.symbol) && this.ingestQuote(r, t)) {
+        this.fallback.add(r.symbol);
+        any = true;
+      }
+    }
+    if (any && !this.snapshotAt) this.snapshotAt = t;
+    return any;
+  }
+  /** Drop history entries by key (offline demo bars) so the next poll fetches real candles. */
+  forgetHistory(keys: Iterable<string>) {
+    for (const k of keys) { this.hist.delete(k); this.histAt.delete(k); }
+    this.histVer++;
+  }
+
   /** Current real quotes + loaded indices as rows, for lib/snapshotCache.ts. */
   snapshotRows(): YahooRow[] {
     const out: YahooRow[] = [];
-    for (const ix of this.indices) if (ix.loaded && ix.value > 0 && ix.prev > 0) out.push({ symbol: ix.id, ltp: ix.value, prevClose: ix.prev, isIndex: true });
+    for (const ix of this.indices) if (ix.loaded && ix.value > 0 && ix.prev > 0 && !this.fallback.has(`idx:${ix.id}`)) out.push({ symbol: ix.id, ltp: ix.value, prevClose: ix.prev, isIndex: true });
     for (const q of this.quotes.values()) {
+      if (this.fallback.has(q.symbol)) continue;
       out.push({ symbol: q.symbol, ltp: q.ltp, prevClose: q.prevClose, open: q.open, high: q.high, low: q.low, volume: q.volume, avgVolume: q.avgVolume, mcapCr: q.mcapCr > 0 ? q.mcapCr : undefined, sharesCr: this.shares.get(q.symbol), dividendYield: q.dividendYield, marketTime: q.marketTime });
     }
     return out;
@@ -343,6 +370,7 @@ export class MarketEngine {
   ingestRows(rows: YahooRow[], now = Date.now()) {
     let any = false;
     for (const r of rows) {
+      this.fallback.delete(r.isIndex ? `idx:${r.symbol}` : r.symbol);
       if (r.isIndex) this.ingestIndex(r);
       else if (this.ingestQuote(r, now)) any = true;
     }
@@ -440,6 +468,10 @@ export class MarketEngine {
     const h = this.hist.get(key);
     if (!h) this.wantHist.add(key);
     return h ?? [];
+  }
+  /** Forget empty history entries (a failed fetch) so they are requested again — used when offline demo bars take over. */
+  resetEmptyHistory() {
+    for (const [k, v] of this.hist) if (!v.length) { this.hist.delete(k); this.histAt.delete(k); }
   }
   /** Daily closes (≈ 1 year) of a symbol or index id. */
   closes(symbol: string, n = 252): number[] {

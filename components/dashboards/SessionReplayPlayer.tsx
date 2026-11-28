@@ -3,6 +3,7 @@
 // from GET /api/market/session-replay. Read-only: this component owns its own state (clock, speed, loaded session) and never touches the live
 // engine, live quotes or any database; the only network call is the GET below.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useOffline } from '../OfflineContext';
 import { Play, Pause, RotateCcw, Film } from 'lucide-react';
 import { AuthCtx } from '@/hooks/useAuth';
 import {
@@ -19,7 +20,8 @@ const dur = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(s % 3600 ? 1 : 0)}
 
 type Load = { state: 'idle' | 'loading' } | { state: 'ok'; session: ReplaySession } | { state: 'error'; message: string; canSynth: boolean };
 
-export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '' }: { symbol?: string; className?: string }) {
+export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onProvenance }: { symbol?: string; className?: string; /** reports what is actually loaded so the parent's header chip never claims a recorded session over a synthetic one */ onProvenance?: (p: 'recorded' | 'synthetic' | null) => void }) {
+  const offline = useOffline();
   const getToken = useContext(AuthCtx)?.getToken;
   const days = useMemo(() => lastTradingDays(Date.now()), []);
   const [sym, setSym] = useState(symbol.toUpperCase());
@@ -56,6 +58,10 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '' }: { s
   }, [sym, date, band, synth, getToken]);
 
   const session = load.state === 'ok' ? load.session : null;
+  useEffect(() => { onProvenance?.(session ? (session.synthetic ? 'synthetic' : 'recorded') : null); }, [session, onProvenance]);
+  // offline demo mode: when neither recorded ticks nor Yahoo bars can be loaded, open the LABELLED synthetic session automatically (no empty panel)
+  const canSynth = load.state === 'error' && !!load.canSynth;
+  useEffect(() => { if (offline && canSynth && !synth) setSynth(true); }, [offline, canSynth, synth]);
   useEffect(() => {
     if (!playing) return;
     let last = performance.now();

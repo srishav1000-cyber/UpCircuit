@@ -377,7 +377,7 @@ export function Navbar({ view, onView, persona, onPersona, onPlans, audioOn = tr
           ))}
         </nav>
 
-        <div className="hidden min-w-0 flex-1 justify-center md:flex">
+        <div className="hidden min-w-[190px] flex-1 justify-center md:flex">
           <SearchBox instruments={instruments} onSelect={onSelect} inputRef={searchRef} priceOf={priceOf} />
         </div>
         <div className="flex-1 md:hidden" />
@@ -388,8 +388,8 @@ export function Navbar({ view, onView, persona, onPersona, onPlans, audioOn = tr
         {onToggleAudio && <AudioToggle on={audioOn} onToggle={onToggleAudio} />}
         {onToggleAudio && <SoundMenu count={circuitCount} onOpenLog={onOpenCircuitLog} demo={demo} />}
         <ThemeToggle />
-        <ActionsMenu {...actionProps} className="hidden md:block min-[1400px]:hidden" />
-        <div className="hidden items-center gap-2 min-[1400px]:flex">
+        <ActionsMenu {...actionProps} className="hidden md:block min-[1600px]:hidden" />
+        <div className="hidden items-center gap-2 min-[1600px]:flex">
           <span className="rounded bg-bg px-1.5 py-1 text-[10px] font-bold text-muted" title="The analytical actions apply to the last selected stock">{symbol}</span>
           <AnalysisActions {...actionProps} variant="responsive" />
         </div>

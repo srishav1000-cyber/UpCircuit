@@ -12,7 +12,7 @@ import { CircuitAlertOverlay } from '@/components/CircuitAlertOverlay';
 import { useCircuitAlerts } from '@/hooks/useCircuitAlerts';
 import { useDemoSimulator } from '@/hooks/useDemoSimulator';
 import { useAudioAlerts } from '@/hooks/useAudioAlerts';
-import { appUrl } from '@/lib/appUrl';
+import { appPath } from '@/lib/appUrl';
 import { CircuitLogDrawer } from '@/components/CircuitLogDrawer';
 import { nearLimit } from '@/lib/circuitTracker';
 import { sendCircuitEmail } from '@/lib/alertEmail';
@@ -23,6 +23,9 @@ import { useCloud } from '@/hooks/useCloud';
 import { useAuditSession, useRole } from '@/hooks/useRole';
 import { LegalFooter } from '@/components/ConsentBanner';
 import { ComplianceWorkspace } from '@/components/ComplianceWorkspace';
+import { WidgetBoundary } from '@/components/WidgetBoundary';
+import { OfflineBanner } from '@/components/OfflineBanner';
+import { OfflineProvider } from '@/components/OfflineContext';
 import { FeedHealthStatus } from '@/components/dashboards/FeedHealthStatus';
 import { useNotifySync } from '@/hooks/useNotify';
 import { mergeHolding } from '@/lib/holdingsStore';
@@ -165,7 +168,7 @@ function Terminal() {
   const alertSymbols = useMemo(() => priceAlerts.alerts.filter((a) => !a.triggeredAt).map((a) => a.symbol), [priceAlerts.alerts]);
   const focusCandidates = useMemo(() => [...new Set([...allWatched, ...rawHoldings.map((h) => h.symbol)])], [allWatched, rawHoldings]);
   const watch = useMemo(() => [...allWatched, ...rawHoldings.map((h) => h.symbol), ...alertSymbols], [allWatched, rawHoldings, alertSymbols]);
-  const { engine, version, mode, conn, liveReason, state: dataState, retry: retryData, getLastTickAt } = useMarket(instruments, symbol, watch, focus);
+  const { engine, version, mode, conn, liveReason, state: dataState, offline, retry: retryData, getLastTickAt } = useMarket(instruments, symbol, watch, focus);
 
   useNotifySync();
   const { cloud, userId: cloudUser } = useCloud();
@@ -394,9 +397,11 @@ function Terminal() {
   if (!engine.ready) return <MarketGate state={dataState} onRetry={retryData} />;
 
   return (
+    <OfflineProvider value={offline}>
     <div className={`flex min-h-screen flex-col bg-bg ${view === 'terminal' ? 'lg:h-screen' : ''}`}>
       <div className="sticky top-0 z-50 shrink-0">
         <CircuitBanner alerts={engine.alerts} onSelect={openStock} />
+        <OfflineBanner info={offline} onRetry={retryData} />
         <Navbar
           view={view}
           onView={setView}
@@ -439,14 +444,15 @@ function Terminal() {
       <FeedHealthStatus variant="banner" conn={conn} mode={mode} reason={liveReason} getLastTickAt={getLastTickAt} cloud={cloud} />
 
       {view === 'compliance' ? (
-        <ComplianceWorkspace desk={{ engine, symbol, version, instruments, onSwitchSymbol: setSymbol }} feed={{ conn, mode, reason: liveReason, getLastTickAt }} cloud={cloud} userId={cloudUser} role={appRole} onOpenStock={openStock} backtestSymbols={circuitSymbols.slice(0, 20)} />
+        <WidgetBoundary name="Compliance & Surveillance desk" resetKey={symbol}><ComplianceWorkspace desk={{ engine, symbol, version, instruments, onSwitchSymbol: setSymbol }} feed={{ conn, mode, reason: liveReason, getLastTickAt }} cloud={cloud} userId={cloudUser} role={appRole} onOpenStock={openStock} backtestSymbols={circuitSymbols.slice(0, 20)} /></WidgetBoundary>
       ) : view === 'home' ? (
         <main className="flex-1">
-          <HomePage engine={engine} news={news} newsError={newsError} onOpenStock={openStock} instruments={instruments} onOpenChart={openChart} />
+          <WidgetBoundary name="Discovery Hub" resetKey={view}><HomePage engine={engine} news={news} newsError={newsError} onOpenStock={openStock} instruments={instruments} onOpenChart={openChart} /></WidgetBoundary>
         </main>
       ) : (
         <main className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(400px,1fr)]">
           <section className="min-h-[600px] min-w-0 border-r border-line lg:min-h-0">
+            <WidgetBoundary name="Price chart" resetKey={symbol}>
             <ChartWorkspace
               subscribeTicks={engine.onTick}
               quote={quote}
@@ -460,6 +466,7 @@ function Terminal() {
               live={mode === 'live'}
               index={chartIndex ? engine.indices.find((i) => i.id === chartIndex) ?? null : null}
             />
+            </WidgetBoundary>
           </section>
           <section
             data-testid="persona-dashboard"
@@ -481,7 +488,7 @@ function Terminal() {
               </div>
             )}
             {showOverview ? (
-              <StockOverview quote={quote} engine={engine} instruments={instruments} onOpenPeer={openChart} onResearch={deepResearch} />
+              <WidgetBoundary name="Stock overview" resetKey={symbol}><StockOverview quote={quote} engine={engine} instruments={instruments} onOpenPeer={openChart} onResearch={deepResearch} /></WidgetBoundary>
             ) : (
             <>
             <div className={`flex flex-wrap items-center gap-x-2 gap-y-2 ${dashFs.fs ? 'sticky top-0 z-10 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur sm:px-5' : 'mb-3'}`}>
@@ -515,10 +522,10 @@ function Terminal() {
                   )}
                 </>
               )}
-              {canUse(user?.plan, persona) && persona === 'day' && <DayTraderDashboard {...dash} />}
-              {canUse(user?.plan, persona) && persona === 'retail' && <RetailDashboard {...dash} />}
-              {canUse(user?.plan, persona) && persona === 'institutional' && <InstitutionalDashboard {...dash} />}
-              {canUse(user?.plan, persona) && persona === 'executive' && <ExecutiveDashboard {...dash} />}
+              {canUse(user?.plan, persona) && persona === 'day' && <WidgetBoundary name="Day Trader dashboard" resetKey={symbol}><DayTraderDashboard {...dash} /></WidgetBoundary>}
+              {canUse(user?.plan, persona) && persona === 'retail' && <WidgetBoundary name="Retail dashboard" resetKey={symbol}><RetailDashboard {...dash} /></WidgetBoundary>}
+              {canUse(user?.plan, persona) && persona === 'institutional' && <WidgetBoundary name="Institutional dashboard" resetKey={symbol}><InstitutionalDashboard {...dash} /></WidgetBoundary>}
+              {canUse(user?.plan, persona) && persona === 'executive' && <WidgetBoundary name="Executive dashboard" resetKey={symbol}><ExecutiveDashboard {...dash} /></WidgetBoundary>}
             </div>
             </>
             )}
@@ -639,6 +646,7 @@ function Terminal() {
       )}
       {view !== 'terminal' && <LegalFooter />}
     </div>
+    </OfflineProvider>
   );
 }
 
@@ -664,7 +672,7 @@ function Gate() {
     // deep links (/terminal?symbol=…) go through /login and come back after sign-in; every redirect resolves via NEXT_PUBLIC_APP_URL
     const p = window.location.pathname;
     if (p !== '/' && p !== '/login') {
-      window.location.replace(appUrl(`/login?next=${encodeURIComponent(p + window.location.search)}`));
+      window.location.replace(appPath(`/login?next=${encodeURIComponent(p + window.location.search)}`));
       return null;
     }
     return <AuthScreen />;

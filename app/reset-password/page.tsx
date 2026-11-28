@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { MIN_PASSWORD } from '@/lib/auth';
 import { createSupabaseBackend } from '@/lib/authBackends';
-import { appUrl } from '@/lib/appUrl';
+import { appUrl, appPath } from '@/lib/appUrl';
 import { UpCircuitLogo } from '@/components/UpCircuitLogo';
 
 /** Landing page of the password-recovery e-mail: Supabase appends #access_token=…&type=recovery. The token lives only in memory; the hash is cleared at once. */
@@ -30,7 +30,7 @@ export default function ResetPasswordPage() {
     if (!url || !key || !token) return setErr('Password reset needs Supabase accounts.');
     setState('busy');
     const r = await createSupabaseBackend(url, key, localStorage).updatePassword!(token, pw);
-    if (r.ok) { setState('done'); setToken(null); setTimeout(() => window.location.assign(appUrl('/login')), 2500); } else { setState('idle'); setErr(r.error); }
+    if (r.ok) { setState('done'); setToken(null); setTimeout(() => window.location.assign(appPath('/login')), 2500); } else { setState('idle'); setErr(r.error); }
   };
   const field = 'w-full rounded-lg border border-slate-700 bg-slate-950/60 px-4 py-3 text-sm text-slate-100 outline-none focus:border-blue-500 focus:shadow-[0_0_12px_rgba(59,130,246,0.25)]';
   return (

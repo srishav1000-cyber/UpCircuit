@@ -195,3 +195,24 @@ Benchmarks (`npm run bench`) and the daemon smoke test use local mocks; they do 
 
 ## License & disclaimer
 Academic capstone project. Market data is provided as-is and may be delayed or unavailable; nothing here is a recommendation to buy or sell any security.
+
+## Week 12 — Offline / off-market defense mode, error boundaries, offline E2E
+
+**Offline fallback (`lib/offlineDemo.ts`, `hooks/useMarket.ts`).** If no market source (Yahoo `/api/quotes`) answers twice in a row — a laptop with no Wi-Fi at the defense, a blocked network, a closed market with no saved data — the terminal no longer stops at an "unavailable" screen. It switches to **offline mode** and says so:
+
+| Situation | Prices | Charts | Banner / badges |
+|---|---|---|---|
+| A saved real snapshot exists in this browser (`lib/snapshotCache.ts`) | the snapshot (real, with its date) | demo candles anchored on that price | amber **[Saved Snapshot]** strip; feed badges read **[Saved Snapshot + Demo]** |
+| Nothing saved (fresh browser) | deterministic demo quotes (a pure function of the symbol, ±2.5 %, last close = previous weekday 15:30 IST) | deterministic demo candles for every timeframe, ending exactly on the price | amber **[Offline Demo Data]** strip; feed badges read **[Offline Demo]**; the price chart carries "[Offline Demo candles — not market data]" |
+
+Rules: demo data never raises a circuit alert, is never e-mailed / pushed / logged as a tick, and is **never written to the saved snapshot** (`MarketEngine.fallback`). The first real batch replaces it, drops the demo candles and clears the banner (**Retry now** forces a fetch). Pure maths badges (`[Computed Math]`, `[N/A]`) keep their labels. Order-book depth stays **N/A** offline (nothing is invented); the Compliance tab's replay sandbox / Market DVR / ablation matrix run on their own labelled synthetic data and need no network.
+
+**Error boundaries.** Every lens dashboard, the price chart, the Discovery Hub, the stock overview and the Compliance desk sit in a `WidgetBoundary` (a labelled "could not be displayed" card with *Retry*; reported to `/api/client-error`). `app/error.tsx` is the page-level fallback and the new `app/global-error.tsx` covers the root layout.
+
+**Header.** The inline analysis actions now appear from 1600 px (below that they live in the actions menu), fixing the overlapping buttons / vanishing search box on 1440 px laptops.
+
+**Offline E2E (`npm run e2e:offline`).** Playwright, headless Chromium, clock frozen on a Saturday 11:00 IST, every non-localhost request aborted. Against a running `next start` (`BASE=http://localhost:3100`) it checks the public routes, signs up a local demo account, accepts the disclosure, and walks the Hub, Terminal, Compliance and all four lenses plus the drawers, failing on an error screen, a stuck spinner, an uncaught page error, a missing offline banner or horizontal overflow at 390 px. Screenshots go to `/tmp/e2e-*.png`.
+
+**Tests.** `npm test` now also runs `tests/week12.test.ts` (offline data determinism / bounds, engine fallback ingestion, provenance labels, boundaries, the signed-in Surveillance Desk rendering offline, wiring).
+
+**Limitation.** Demo prices are simulated and say so everywhere they appear; they are not a recording of any real session. To show *real* data offline, load the terminal once online (it saves a snapshot after the first fetch) or use the Market DVR on a recorded session.

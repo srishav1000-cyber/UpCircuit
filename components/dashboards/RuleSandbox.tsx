@@ -20,6 +20,7 @@ const SPEEDS = [{ k: '1×', ms: 400 }, { k: '4×', ms: 100 }, { k: '16×', ms: 2
 
 export function RuleSandbox({ className = '', symbol = 'RELIANCE' }: { className?: string; symbol?: string }) {
   const [mode, setMode] = useState<SandboxMode>('synthetic');
+  const [replayProv, setReplayProv] = useState<'recorded' | 'synthetic' | null>(null);
   const run = useRef<ReplayRunner | null>(null);
   if (!run.current) run.current = new ReplayRunner();
   const [, bump] = useState(0);
@@ -61,14 +62,14 @@ export function RuleSandbox({ className = '', symbol = 'RELIANCE' }: { className
     <section id="desk-sec-sandbox" className={`rounded-xl border border-white/10 bg-white/[0.03] ${className}`} data-testid="rule-sandbox" data-phase={phase} aria-label="Live alert and rule sandbox">
       <header className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
         <FlaskConical size={14} aria-hidden /> <h3 className="text-[13px] font-bold text-ink">Alert &amp; rule sandbox · replay simulator</h3>
-        <span className="rounded border px-1.5 text-[10px] font-bold uppercase" style={{ borderColor: mode === 'synthetic' ? GOLD : TEAL, color: mode === 'synthetic' ? GOLD : TEAL }}>{mode === 'synthetic' ? 'Simulation' : 'Recorded session'}</span>
+        <span className="rounded border px-1.5 text-[10px] font-bold uppercase" style={{ borderColor: mode === 'synthetic' || replayProv === 'synthetic' ? GOLD : TEAL, color: mode === 'synthetic' || replayProv === 'synthetic' ? GOLD : TEAL }}>{mode === 'synthetic' ? 'Simulation' : replayProv === 'synthetic' ? 'Synthetic demo session' : replayProv === 'recorded' ? 'Recorded session' : 'Session replay'}</span>
         <div role="tablist" aria-label="Replay mode" className="ml-auto flex gap-1">
           {([['synthetic', 'Synthetic Burst Demo'], ['historical', 'Historical Session Replay (09:15–15:30 IST)']] as const).map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k} data-testid={`sandbox-mode-${k}`} onClick={() => { if (k === 'historical' && playing) dispatch('toggle'); setMode(k); }} className={`rounded border px-2 py-1 text-[11px] font-semibold ${mode === k ? 'border-white/50 bg-white/[0.1] text-ink' : 'border-white/15 text-muted hover:bg-white/[0.06]'}`}>{label}</button>
           ))}
         </div>
       </header>
-      {mode === 'historical' ? <SessionReplayPlayer symbol={symbol} /> : (
+      {mode === 'historical' ? <SessionReplayPlayer symbol={symbol} onProvenance={setReplayProv} /> : (
       <div className="p-3 text-[12px]">
         <p data-testid="sandbox-disclosure" className="mb-2 text-[11px] text-muted">{REPLAY_DISCLOSURE}</p>
         <div className="flex flex-wrap items-center gap-2">

@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Replayer, TickSampler, buildReplay, tradingDateOf, type TickRow } from '@/lib/offmarketSimulation';
 import type { Candle, Instrument, Timeframe } from '@/lib/types';
 import type { YahooRow } from '@/lib/yahooData';
+import { demoBars, demoRows, lastSessionClose, type OfflineInfo } from '@/lib/offlineDemo';
 
 /** Public SmartAPI API key (build-time). Unset → the browser never opens the socket and the app runs on delayed Yahoo data. */
 const API_KEY = process.env.NEXT_PUBLIC_SMARTAPI_API_KEY;
@@ -45,6 +46,11 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   const tokenRef = useRef(getToken);
   tokenRef.current = getToken;
   const [state, setState] = useState<DataState>('loading');
+  /** set once no market source answers: 'saved' = last real snapshot on screen, 'demo' = labelled deterministic data (lib/offlineDemo.ts) */
+  const [offline, setOffline] = useState<OfflineInfo | null>(null);
+  const offlineRef = useRef<OfflineInfo | null>(null);
+  offlineRef.current = offline;
+  const demoHist = useRef(new Set<string>());
   const feedRef = useRef<DirectSmartApiStream | null>(null);
   const listingsRef = useRef(new Map<string, Listing>());
   const selRef = useRef(selected);
@@ -71,7 +77,7 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
       for (let i = 0; i < list.length; i += CHUNK) {
         const part = list.slice(i, i + CHUNK).map((s) => (INDEX_IDS.includes(s) ? s : `${s}:${engine.master.get(s)?.exch ?? 'NSE'}`));
         try {
-          const res = await fetch(`/api/quotes?s=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+          const res = await fetch(`/api/quotes?s=${encodeURIComponent(part.join(','))}`, { cache: 'no-store', signal: AbortSignal.timeout(engine.ready ? 12000 : 5000) });
           if (!res.ok) continue;
           const j = (await res.json()) as { ok: boolean; rows?: YahooRow[] };
           if (j.ok && j.rows?.length) {
@@ -103,6 +109,12 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
       if (ok) {
         failures = 0;
         setState('ok');
+        if (offlineRef.current) {
+          // back online: drop the demo candles so real ones are fetched, and clear the banner
+          engine.forgetHistory(demoHist.current);
+          demoHist.current.clear();
+          setOffline(null);
+        }
         if (Date.now() - lastSave > 60_000) {
           lastSave = Date.now();
           saveSnapshot(engine.snapshotRows());
@@ -111,7 +123,19 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
           lastSeed = Date.now();
           void fetchQuotes(seedRef.current).then(() => alive && bump());
         }
-      } else if (++failures >= 2 && !engine.ready) setState('error');
+      } else if (++failures >= 2) {
+        // no market source answered twice in a row → offline mode (never a dead end): saved real snapshot first, labelled demo data otherwise
+        const now = Date.now();
+        const want = uniq([...priority(), ...seedRef.current]).filter((s) => !INDEX_IDS.includes(s)).map((symbol) => ({ symbol, sector: '' }));
+        const had = engine.ready;
+        engine.ingestFallback(demoRows(want, now), lastSessionClose(now));
+        if (!offlineRef.current) {
+          const saved = had && (engine.snapshotAt > 0 || engine.lastQuotesAt > 0) && engine.fallback.size < engine.quotes.size;
+          setOffline(saved ? { kind: 'saved', at: engine.snapshotAt || engine.lastQuotesAt } : { kind: 'demo', at: 0 });
+          engine.resetEmptyHistory();
+        }
+        setState('ok');
+      }
       bump();
       const open = isMarketOpen(Date.now());
       const wait = !ok ? Math.min(30_000, 3000 * 2 ** Math.min(failures, 3)) : open ? 10_000 : 60_000;
@@ -158,6 +182,14 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
               if (r.ok) bars = ((await r.json()) as { bars?: Candle[] }).bars ?? [];
             } catch {
               /* leave empty — retried after the max age */
+            }
+            if (!bars.length && offlineRef.current) {
+              // offline: deterministic labelled candles anchored on the price on screen (lib/offlineDemo.ts)
+              const q = engine.quotes.get(symbol);
+              const ix = engine.indices.find((i) => i.id === symbol);
+              const ltp = q?.ltp ?? ix?.value ?? 0;
+              bars = demoBars(symbol, tf, ltp, q?.avgVolume || 1_000_000, Date.now());
+              if (bars.length) demoHist.current.add(`${symbol}|${tf}`);
             }
             if (alive) engine.ingestBars(symbol, tf, bars);
           }),
@@ -425,10 +457,17 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
 
   const retry = useCallback(() => {
     setState('loading');
-    void fetchQuotes([selRef.current, ...INDEX_IDS]).then((ok) => setState(ok || engine.ready ? 'ok' : 'error'));
+    void fetchQuotes([selRef.current, ...INDEX_IDS]).then((ok) => {
+      setState(ok || engine.ready ? 'ok' : 'error');
+      if (ok && offlineRef.current) {
+        engine.forgetHistory(demoHist.current);
+        demoHist.current.clear();
+        setOffline(null);
+      }
+    });
   }, [engine, fetchQuotes]);
 
   /** newest tick time on the browser socket (0 = none) — a getter so consumers can poll it without re-rendering the page */
   const getLastTickAt = useCallback(() => feedRef.current?.lastTickAt ?? 0, []);
-  return { engine, version, mode, conn, liveReason, state, retry, getLastTickAt };
+  return { engine, version, mode, conn, liveReason, state, offline, retry, getLastTickAt };
 }

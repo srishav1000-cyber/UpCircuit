@@ -1,6 +1,8 @@
 'use client';
 
 import { Minimize2, SquareTerminal } from 'lucide-react';
+import { useOffline } from './OfflineContext';
+import { demoBars } from '@/lib/offlineDemo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { ColorType, CrosshairMode, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
@@ -51,6 +53,9 @@ interface Props {
 }
 
 export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live = false, subscribeTicks }: Props) {
+  const offline = useOffline();
+  const offKind = offline?.kind ?? '';
+  const [demoBarsOn, setDemoBarsOn] = useState(false);
   const [dataState, setDataState] = useState<'loading' | 'ok' | 'empty'>('loading');
   const [reload, setReload] = useState(0);
   const loadedKey = useRef('');
@@ -212,6 +217,10 @@ export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live
       } catch {
         /* leave empty */
       }
+      // offline (no bars from the server): deterministic labelled candles anchored on the price on screen — never silent
+      const demo = hist.length === 0 && !!offKind && ltp > 0;
+      if (demo) hist = demoBars(symbol, tf, ltp, volume > 0 ? volume : 1_000_000, Date.now());
+      setDemoBarsOn(demo);
       if (cancelled || !candleRef.current) return;
       const keepRange = !first;
       const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
@@ -243,7 +252,7 @@ export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, tf, reload]);
+  }, [symbol, tf, reload, offKind]);
 
   // while the market is open, refetch the real bars every minute (Yahoo's latest candle keeps forming)
   useEffect(() => {
@@ -442,6 +451,7 @@ export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live
         />
         <div className="relative min-h-[240px] min-w-0 flex-1">
           <div ref={host} className="absolute inset-0" />
+          {demoBarsOn && <span data-testid="chart-demo-tag" className="pointer-events-none absolute left-2 top-2 z-10 rounded border border-orange-500/50 bg-bg/80 px-1.5 py-px text-[10px] font-semibold text-orange-400">[Offline Demo candles — not market data]</span>}
           {dataState !== 'ok' && (
             <div data-testid="chart-status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-[12px] text-muted">
               {dataState === 'loading' ? <span className="animate-pulse">Loading session bars…</span> : (

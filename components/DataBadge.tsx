@@ -2,6 +2,9 @@ import type { SourceKind } from '@/lib/methodology';
 import type { FeedMode } from '@/lib/market';
 import { useEffect, useState } from 'react';
 import { baselineLabel } from '@/lib/dataLabel';
+import { useOffline } from './OfflineContext';
+
+const OFFLINE_CLS = 'border-orange-500/50 bg-orange-500/10 text-orange-400';
 
 const STYLE: Record<SourceKind, { label: string; cls: string; tip: string }> = {
   smartapi: { label: 'SmartAPI Live', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400', tip: 'Streamed from the exchange through Angel One SmartAPI' },
@@ -13,12 +16,17 @@ const STYLE: Record<SourceKind, { label: string; cls: string; tip: string }> = {
 
 /** Inline provenance tag: [SmartAPI Live] · [Yahoo Delayed] · [Computed Math] · [N/A]. */
 export function DataBadge({ kind, label }: { kind: SourceKind; label?: string }) {
+  const off = useOffline();
   const s = STYLE[kind];
   const [now, setNow] = useState<number | null>(null); // client-only clock → no SSR/hydration mismatch
   useEffect(() => { if (kind !== 'baseline') return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, [kind]);
   if (kind === 'baseline') label = label ?? (now === null ? s.label : baselineLabel(now));
+  // offline: a feed-derived tag may not claim a live / Yahoo source — it says what is really on screen
+  const offlineTag = off && (kind === 'smartapi' || kind === 'yahoo' || kind === 'baseline');
+  const tip = offlineTag ? (off.kind === 'demo' ? 'Offline demo data: deterministic simulation, not market prices' : 'Offline: saved real snapshot prices; charts and history not in it are labelled demo data') : s.tip;
+  if (offlineTag) label = off.kind === 'demo' ? 'Offline Demo' : 'Saved Snapshot + Demo';
   return (
-    <span data-testid={`badge-${kind}`} title={`${label ?? s.label} — ${s.tip}`} className={`inline-flex min-w-0 max-w-full items-center whitespace-nowrap rounded border px-1.5 py-px text-[10px] font-semibold normal-case tracking-normal ${s.cls}`}>
+    <span data-testid={`badge-${kind}`} data-offline={offlineTag ? off.kind : undefined} title={`${label ?? s.label} — ${tip}`} className={`inline-flex min-w-0 max-w-full items-center whitespace-nowrap rounded border px-1.5 py-px text-[10px] font-semibold normal-case tracking-normal ${offlineTag ? OFFLINE_CLS : s.cls}`}>
       <span className="min-w-0 truncate">[{label ?? s.label}]</span>
     </span>
   );
