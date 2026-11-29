@@ -11,6 +11,7 @@ import { LandingPicker, SettingsModal, SoundPicker, Toggle, downloadBackup, useF
 import { maskPhone, planOf } from '@/lib/auth';
 import { smartApiStatus, type FeedConn, type FeedMode, type LiveReason } from '@/lib/market';
 import { getSync, serverSync, subscribeSync, syncLabel } from '@/lib/syncStatus';
+import { DeleteTestAccount } from '@/components/DeleteTestAccount';
 import { cleanBeforeSignOut } from '@/lib/signOutClean';
 import { disablePush } from '@/lib/pushNotifications';
 import { scoped } from '@/lib/scope';
@@ -146,6 +147,7 @@ export function ProfilePopover({ mode, conn, liveReason, onPlans }: { mode: Feed
             <button role="menuitem" data-testid="account-export-backup" className={item} onClick={() => user && downloadBackup({ id: user.id, email: user.email, phone: user.phone }, prefs)}>⬇ Export Portfolio &amp; Watchlist Backup (JSON)</button>
             <button role="menuitem" data-testid="account-plans" className={item} onClick={() => { close(); onPlans?.(); }}>💳 Plans &amp; upgrade</button>
           </div>
+          {required && <DeleteTestAccount menu />}
           {required && (
             <button role="menuitem" data-testid="account-logout" disabled={leaving} className="block w-full border-t border-line px-3 py-1.5 text-left text-down hover:bg-line disabled:opacity-60" onClick={() => void logout()}>{leaving ? 'Signing out…' : 'Sign out'}</button>
           )}

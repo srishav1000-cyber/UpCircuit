@@ -1,5 +1,8 @@
 export const WATCHLIST_KEY = 'upcircuit:favorites'; // same key as the old ★ favourites — existing lists carry over
-export const DEFAULT_WATCHLIST = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'SBIN'];
+/** Starter list every new user begins with (fully editable afterwards) */
+export const STARTER_WATCHLIST = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'BHARTIARTL', 'TATAMOTORS'];
+export const DEFAULT_WATCHLIST = STARTER_WATCHLIST;
+export const seededKey = (userId: string) => `upcircuit:wl-seeded:v1:${userId}`;
 export const MAX_WATCHLIST = 100;
 
 const clean = (a: unknown): string[] => {
@@ -40,6 +43,14 @@ export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').r
 export function defaultState(mainSymbols: string[] = DEFAULT_WATCHLIST): WatchlistState {
   const lists = PRESET_NAMES.map((name, i) => ({ id: slug(name), name, symbols: i === 0 ? clean(mainSymbols) : [] }));
   return { lists, active: lists[0].id };
+}
+
+/** true when no tab holds a symbol */
+export const isEmptyState = (s: WatchlistState): boolean => s.lists.every((l) => l.symbols.length === 0);
+/** Empty account → the first tab ("Main") gets the starter symbols; a state that already has symbols is returned untouched (same reference). */
+export function seedStarter(s: WatchlistState, starter: readonly string[] = STARTER_WATCHLIST): WatchlistState {
+  if (!isEmptyState(s)) return s;
+  return { ...s, lists: s.lists.map((l, i) => (i === 0 ? { ...l, symbols: clean([...starter]) } : l)), active: s.lists[0].id };
 }
 
 export function parseState(raw: string | null): WatchlistState | null {

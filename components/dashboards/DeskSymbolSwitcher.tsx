@@ -16,7 +16,7 @@ export function DeskSymbolSwitcher({ instruments, symbol, onSwitch, className = 
   const pick = (s: string) => { onSwitch(s); setQ(''); setOpen(false); };
   return (
     <div ref={wrap} className={`relative ${className}`} data-testid="desk-switcher">
-      <label className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-2 py-1 text-[12px]">
+      <label className="flex items-center gap-1.5 rounded-lg border border-ink/15 bg-ink/[0.04] px-2 py-1 text-[12px]">
         <span className="text-muted">Stock</span>
         <b className="text-ink" data-testid="desk-switcher-current">{symbol}</b>
         <input
@@ -32,9 +32,9 @@ export function DeskSymbolSwitcher({ instruments, symbol, onSwitch, className = 
         />
       </label>
       {open && q.trim() && (
-        <ul id="desk-switcher-list" role="listbox" data-testid="desk-switcher-list" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 overflow-auto rounded-lg border border-white/15 bg-[#0b1220] py-1 shadow-2xl">
+        <ul id="desk-switcher-list" role="listbox" data-testid="desk-switcher-list" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 overflow-auto rounded-lg border border-ink/15 bg-[#0b1220] py-1 shadow-2xl">
           {results.length ? results.map((r, i) => (
-            <li key={r.symbol} role="option" aria-selected={i === act}><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r.symbol)} className={`flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left text-[12px] ${i === act ? 'bg-white/10' : ''}`}><b className="text-ink">{r.symbol}</b><span className="min-w-0 truncate text-[11px] text-muted">{r.name}</span></button></li>
+            <li key={r.symbol} role="option" aria-selected={i === act}><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r.symbol)} className={`flex w-full items-baseline justify-between gap-2 px-3 py-1.5 text-left text-[12px] ${i === act ? 'bg-ink/10' : ''}`}><b className="text-ink">{r.symbol}</b><span className="min-w-0 truncate text-[11px] text-muted">{r.name}</span></button></li>
           )) : <li className="px-3 py-2 text-[12px] text-muted">No match</li>}
         </ul>
       )}

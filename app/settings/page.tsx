@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { useNotifySync } from '@/hooks/useNotify';
 import { useCloud } from '@/hooks/useCloud';
 import { SettingsModal, type SettingsTab } from '@/components/SettingsModal';
+import { DeleteTestAccount } from '@/components/DeleteTestAccount';
 import { getNotify } from '@/lib/notifyStore';
 import { appPath } from '@/lib/appUrl';
 import { TerminalSkeleton } from '@/components/TerminalSkeleton';
@@ -73,6 +74,11 @@ function Settings() {
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-4">
         <a href={appPath('/')} data-testid="settings-back" className="self-start rounded-lg border border-line px-3 py-1.5 text-sm font-semibold hover:bg-line">← Terminal</a>
         <SettingsModal inline initialTab={tab} />
+        <section className="rounded-xl border border-line bg-panel p-4" data-testid="settings-test-account">
+          <h2 className="text-sm font-bold">Test account</h2>
+          <p className="mt-1 text-[12px] text-muted">Delete this account so it can be re-created from scratch (handy during a live demo).</p>
+          <DeleteTestAccount className="mt-3" />
+        </section>
       </main>
     </div>
   );

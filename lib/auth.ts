@@ -66,6 +66,8 @@ export interface AuthBackend {
   updatePassword?(accessToken: string, password: string): Promise<{ ok: true } | { ok: false; error: string }>;
   signIn(email: string, password: string): Promise<AuthResult>;
   signOut(): Promise<void>;
+  /** demo (local) accounts only: forget this account so the same e-mail can sign up again */
+  deleteAccount?(user: User): Promise<void>;
   /** a valid access token for server calls (refreshed if needed); null for backends without server-verifiable sessions */
   accessToken(): Promise<string | null>;
   /** persist a new primary role and/or plan (a backend may refuse a plan change — billing owns it) */

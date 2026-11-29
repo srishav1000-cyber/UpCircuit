@@ -16,12 +16,12 @@ export function EodDigestCard({ input, marketOpen, onDigest, className = '' }: {
   const sup = d.suppression;
   const th = 'pb-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted';
   return (
-    <section className={`rounded-xl border border-white/10 bg-white/[0.03] ${className}`} data-testid="eod-digest" data-source={d.source} data-status={d.status} aria-label="Daily market surveillance digest">
-      <header className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
+    <section className={`rounded-xl border border-ink/10 bg-ink/[0.03] ${className}`} data-testid="eod-digest" data-source={d.source} data-status={d.status} aria-label="Daily market surveillance digest">
+      <header className="flex flex-wrap items-center gap-2 border-b border-ink/10 px-3 py-2">
         <CalendarCheck size={14} aria-hidden /> <h3 className="text-[13px] font-bold text-ink">Daily Market Surveillance Digest</h3>
         <span className="num text-[11px] text-muted">{d.date || '—'}</span>
         <span data-testid="eod-source" className="rounded border px-1.5 text-[10px] font-bold uppercase" style={{ borderColor: d.source === 'replay' ? GOLD : TEAL, color: d.source === 'replay' ? GOLD : TEAL }}>{d.source === 'replay' ? 'Replay' : 'Live data'}</span>
-        <button type="button" data-testid="eod-toggle" onClick={() => setReplay((x) => !x)} className="ml-auto rounded border border-white/15 px-2 py-0.5 text-[11px] text-ink hover:bg-white/[0.06]">{replay ? 'Back to session data' : 'Show replay digest'}</button>
+        <button type="button" data-testid="eod-toggle" onClick={() => setReplay((x) => !x)} className="ml-auto rounded border border-ink/15 px-2 py-0.5 text-[11px] text-ink hover:bg-ink/[0.06]">{replay ? 'Back to session data' : 'Show replay digest'}</button>
       </header>
       <div className="p-3 text-[12px]">
         <p data-testid="eod-banner" className="mb-2 text-[11px] text-muted">{d.status === 'na' ? 'N/A — nothing recorded yet this session. Outside market hours this card shows the replay digest.' : d.banner}</p>

@@ -265,7 +265,7 @@ function ActionsMenu({ symbol, watchlisted, activeAlerts, onDeepResearch, onTogg
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-56 rounded-md border border-line bg-panel py-1 text-[13px] shadow-2xl shadow-black/40">
+        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-56 max-w-[calc(100vw-1rem)] rounded-md border border-line bg-panel py-1 text-[13px] shadow-2xl shadow-black/40">
           <div className="border-b border-line px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">{symbol}</div>
           {onSwitchSymbol && <button role="menuitem" data-testid="switch-symbol" onClick={run(onSwitchSymbol)} className="flex w-full items-center justify-between border-b border-line px-3 py-2 text-left text-ink hover:bg-line"><span>⇄ Switch Symbol…</span><kbd className="rounded border border-line px-1 text-[10px] text-muted">/</kbd></button>}
           <button role="menuitem" onClick={run(onDeepResearch)} className="block w-full px-3 py-2 text-left text-ink hover:bg-line">🔍 Deep Research</button>
@@ -351,6 +351,9 @@ function AvatarMenu({ mode, conn, liveReason, onPlans }: { mode: FeedMode; conn:
 }
 
 
+/** no command palette wired (tests / embeds): focus the top-bar search box instead */
+const onSwitchSymbolFallback = () => (document.querySelector('[data-testid="search-input"]') as HTMLInputElement | null)?.focus();
+
 export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, audioOn = true, onToggleAudio, circuitCount = 0, onOpenCircuitLog, demo, indices, instruments, onSelect, onOpenIndex, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, searchRef, mode, liveReason, conn, onOpenWatchlist, priceOf, onOpenImport, onAsk, showCompliance = false, onPalette }: Props) {
   /** the "/" shortcut as a menu item: focus whichever search box is on screen (there is one per breakpoint row) */
   const switchSymbol = () => {
@@ -395,6 +398,7 @@ export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, au
         <ActionsMenu {...actionProps} className="hidden md:block min-[1600px]:hidden" />
         <div className="hidden shrink-0 items-center gap-2 min-[1600px]:flex">
           <span className="rounded bg-bg px-1.5 py-1 text-[10px] font-bold text-muted" title="The analytical actions apply to the last selected stock">{symbol}</span>
+          <button type="button" data-testid="nav-search-btn" onClick={onPalette ?? onSwitchSymbolFallback} title="Search any NSE / BSE stock (Ctrl/⌘ K)" className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line px-2 text-[12px] font-semibold text-ink hover:bg-line"><span aria-hidden>🔍</span> Search</button>
           <AnalysisActions {...actionProps} variant="responsive" />
         </div>
         <div className="hidden sm:block">

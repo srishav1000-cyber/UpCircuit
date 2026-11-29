@@ -3,9 +3,10 @@
 import { scoped } from '@/lib/scope';
 import { createSaver } from '@/lib/debouncedSaver';
 import { ensureMigrated, useCloud, useCloudPull } from './useCloud';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AuthCtx } from './useAuth';
 import {
-  DEFAULT_WATCHLIST, WATCHLIST_KEY, WATCHLISTS_KEY, activeList, addSymbol, allSymbols, createList, defaultState, deleteList, mapList, parseState, parseWatchlist, removeSymbol, renameList, setActive,
+  DEFAULT_WATCHLIST, WATCHLIST_KEY, seedStarter, seededKey, WATCHLISTS_KEY, activeList, addSymbol, allSymbols, createList, defaultState, deleteList, mapList, parseState, parseWatchlist, removeSymbol, renameList, setActive,
   type OpResult, type WatchlistState,
 } from '@/lib/watchlist';
 
@@ -28,6 +29,8 @@ export function useWatchlist() {
   const [state, setState] = useState<WatchlistState>(() => defaultState());
   const ref = useRef(state); // latest committed state, so create / rename / delete can report their outcome synchronously
   const { cloud, userId } = useCloud();
+  const authId = useContext(AuthCtx)?.user?.id;
+  const uid = authId && authId !== 'guest' ? authId : null;
   const saver = useMemo(() => (cloud && userId ? createSaver<WatchlistState>((v) => cloud.saveWatchlists(userId, v)) : null), [cloud, userId]);
 
   const apply = useCallback((next: WatchlistState, persist: boolean) => {
@@ -42,8 +45,21 @@ export function useWatchlist() {
     }
   }, [saver]);
 
+  /** once per user: an EMPTY watchlist (new sign-up / first sign-in) gets the starter list; later edits, including emptying it, are never overridden */
+  const settle = useCallback(() => {
+    if (!uid) return;
+    try {
+      if (localStorage.getItem(seededKey(uid))) return;
+      const next = seedStarter(ref.current);
+      if (next !== ref.current) apply(next, true);
+      localStorage.setItem(seededKey(uid), '1');
+    } catch { /* storage blocked — the in-memory defaults still hold the starter list */ }
+  }, [uid, apply]);
+  const cloudUser = !!(cloud && userId);
+
   useEffect(() => {
     apply(load(), false);
+    if (!cloudUser) settle(); // cloud accounts settle after their remote lists have loaded (below)
     const onStorage = (e: StorageEvent) => {
       if (e.key !== scoped(WATCHLISTS_KEY)) return;
       const p = parseState(e.newValue);
@@ -51,19 +67,21 @@ export function useWatchlist() {
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [apply]);
+  }, [apply, settle, cloudUser]);
 
   // signed in with Supabase: the account's lists are the source of truth (refreshed on focus / every minute); localStorage is the offline cache
   useCloudPull(!!(cloud && userId && saver), async () => {
     if (!cloud || !userId || !saver || saver.dirty()) return;
     await ensureMigrated(cloud, userId);
     const remote = await cloud.loadWatchlists(userId);
-    if (!remote || saver.dirty()) return;
+    if (saver.dirty()) return;
+    if (!remote) return settle(); // brand-new cloud account: nothing stored yet
     if (JSON.stringify(remote) !== JSON.stringify(ref.current)) {
       ref.current = remote;
       setState(remote);
       try { localStorage.setItem(scoped(WATCHLISTS_KEY), JSON.stringify(remote)); } catch { /* ignore */ }
     }
+    settle();
   });
   useEffect(() => {
     if (!saver) return;

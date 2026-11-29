@@ -1,5 +1,6 @@
 'use client';
 
+import { CircuitLogicCard } from '@/components/dashboards/CircuitLogicCard';
 import { useState } from 'react';
 import type { CloudClient } from '@/lib/cloud';
 import { ROLE_INFO, can, opsTabs, type AppRole, type OpsTab } from '@/lib/rbac';
@@ -46,7 +47,7 @@ export function ComplianceWorkspace({ cloud, userId, role, onOpenStock, backtest
           </nav>
           {active === 'desk' && desk && feed && <SurveillanceWorkspace engine={desk.engine} symbol={desk.symbol} version={desk.version} feed={feed} cloud={cloud} onOpenStock={onOpenStock} instruments={desk.instruments} onSwitchSymbol={desk.onSwitchSymbol} />}
           {active === 'register' && <SurveillanceRegister cloud={cloud} role={role} onOpenStock={onOpenStock} />}
-          {active === 'rules' && <><AlertRuleManager cloud={cloud} userId={userId} /><AlertDeliveryLog cloud={cloud} /></>}
+          {active === 'rules' && <><CircuitLogicCard /><AlertRuleManager cloud={cloud} userId={userId} /><AlertDeliveryLog cloud={cloud} /></>}
           {active === 'audit' && <AuditTrail cloud={cloud} canVerify={can(role, 'audit.verify')} canExport={can(role, 'audit.export')} />}
           {active === 'backtest' && <PredictionBacktest defaultSymbols={backtestSymbols} />}
           {active === 'ai' && <AiSignoffs cloud={cloud} />}

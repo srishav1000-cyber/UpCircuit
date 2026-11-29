@@ -24,6 +24,7 @@ import { useAuditSession, useRole } from '@/hooks/useRole';
 import { LegalFooter } from '@/components/ConsentBanner';
 import { ComplianceWorkspace } from '@/components/ComplianceWorkspace';
 import { WidgetBoundary } from '@/components/WidgetBoundary';
+import { footerProvenance } from '@/lib/offlineDemo';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { OfflineProvider } from '@/components/OfflineContext';
 import { FeedHealthStatus } from '@/components/dashboards/FeedHealthStatus';
@@ -534,7 +535,7 @@ function Terminal() {
         </main>
       )}
 
-      <footer className="flex shrink-0 items-center gap-3 border-t border-line bg-panel px-3 py-1 text-[10px] text-muted">
+      <footer data-testid="terminal-footer" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-panel px-3 py-1 text-[10px] text-muted">
         <span>
           <span data-testid="indexed-count" title={instruments.length < 1000 ? 'Only the bundled seed is loaded — run npm run sync:instruments to index the full NSE + BSE master' : undefined}>{instruments.length.toLocaleString('en-IN')} Instruments Indexed</span>
           {bseOnly > 0 && <> · NSE {(instruments.length - bseOnly).toLocaleString('en-IN')} + BSE-only {bseOnly.toLocaleString('en-IN')}</>}
@@ -542,7 +543,7 @@ function Terminal() {
         <button type="button" onClick={() => setMethodOpen(true)} data-testid="methodology-open" className="cursor-pointer rounded border border-line px-1.5 py-px font-semibold text-accent hover:bg-accent/10">ƒ Methodology</button>
         <button type="button" onClick={() => setTeleOpen(true)} data-testid="telemetry-open" title="Live feed diagnostics" className="cursor-pointer rounded border border-line px-1.5 py-px font-semibold text-accent hover:bg-accent/10">📡 Telemetry</button>
         <button type="button" onClick={() => setWeek7Open(true)} data-testid="week7-open" title="Platform architecture summary" className="cursor-pointer rounded border border-line px-1.5 py-px font-semibold text-accent hover:bg-accent/10">Platform Specs</button>
-        <span className="ml-auto hidden sm:inline">{mode === 'live' ? 'Prices streamed via Angel One SmartAPI; fundamentals not available from the feed show N/A.' : 'Prices are real NSE session data; fundamentals not available from the feed show N/A.'} Not investment advice.</span>
+        <span data-testid="footer-provenance" className="ml-auto min-w-0 max-w-full text-right sm:max-w-[60%]">{footerProvenance(mode, offline)}</span>
       </footer>
 
       <MethodologyDrawer open={methodOpen} onClose={() => setMethodOpen(false)} />

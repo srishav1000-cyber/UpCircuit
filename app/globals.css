@@ -5,6 +5,7 @@
 /* Dark (default) — #0B0E14 / #151924 / #1E222D */
 :root,
 .dark {
+  --card: rgb(var(--c-panel)); --foreground: rgb(var(--c-ink)); --border: rgb(var(--c-line)); /* aliases of the theme tokens */
   --c-bg: 11 14 20;
   --c-panel: 21 25 36;
   --c-line: 30 34 45;

@@ -1,5 +1,6 @@
 'use client';
 
+import { purgeUserCache } from '@/lib/signOutClean';
 import { clearAck } from '@/lib/disclosure';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type AuthBackend, type AuthResult, type PlanId, type Role, type User } from '@/lib/auth';
@@ -21,6 +22,8 @@ interface Ctx {
   resetPassword: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
+  /** delete the signed-in (test) account: Supabase → POST /api/account/delete, demo → forget the local record; then purge its local cache and sign out */
+  deleteAccount: () => Promise<{ ok: true } | { ok: false; error: string }>;
   /** fresh Supabase access token for server calls (null on demo accounts) */
   getToken: () => Promise<string | null>;
   /** Supabase: redirect to Google (PKCE). Resolves only with an error — on success the page navigates away. */
@@ -127,6 +130,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearAck();                                                  // the next sign-in must accept the regulatory disclosure again
         await be.current?.signOut().catch(() => undefined);
         put(REQUIRED ? null : GUEST);
+      },
+      deleteAccount: async () => {
+        if (!user || user.id === 'guest') return { ok: false as const, error: 'Sign in first.' };
+        try {
+          if (be.current?.deleteAccount) await be.current.deleteAccount(user);
+          else {
+            const token = await be.current?.accessToken().catch(() => null);
+            const r = await fetch('/api/account/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}` }, body: JSON.stringify({ confirm: 'DELETE' }) });
+            const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+            if (!r.ok || !j.ok) return { ok: false as const, error: j.error ?? 'Could not delete the account.' };
+          }
+          purgeUserCache(localStorage, user.id);
+          clearAck();
+          await be.current?.signOut().catch(() => undefined);
+          put(REQUIRED ? null : GUEST);
+          return { ok: true as const };
+        } catch {
+          return { ok: false as const, error: 'Could not delete the account — nothing was changed.' };
+        }
       },
       update: (patch) => (user && user.id !== 'guest' ? wrap(() => need().update(user, patch)) : Promise.resolve({ ok: true, user: { ...(user ?? GUEST), ...patch } as User })),
     }),

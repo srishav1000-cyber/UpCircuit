@@ -22,6 +22,14 @@ export interface OfflineInfo {
 }
 
 export const DEMO_LABEL = 'Offline Demo Data';
+/** Footer provenance line: always matches what the screen is showing (Live feed / Saved Snapshot / Demo). */
+export function footerProvenance(mode: 'live' | 'delayed' | string, o: OfflineInfo | null): string {
+  const tail = 'Fundamentals not available from the feed show N/A. Not investment advice.';
+  if (o?.kind === 'demo') return `[${o.reason === 'manual' ? 'Anchored Demo Data' : 'Offline Demo Data'}] Prices are simulated around the last real quote or a late-Nov-2026 baseline — not market data. ${tail}`;
+  if (o?.kind === 'saved') return `[Saved Snapshot] Real prices from your last session${o.reason === 'gaps' ? ', with labelled demo data where the feed returned nothing' : ''}. ${tail}`;
+  return mode === 'live' ? `Prices streamed via Angel One SmartAPI. ${tail}` : `Prices are real NSE session data (Yahoo, delayed). ${tail}`;
+}
+
 export const DEMO_DISCLOSURE = 'Offline demo data: deterministic simulated prices and charts for demonstration. These are not market prices.';
 export const SAVED_DISCLOSURE = 'Offline: showing the last saved real market snapshot. Stocks and charts it does not contain use labelled demo data.';
 

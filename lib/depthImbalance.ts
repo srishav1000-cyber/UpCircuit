@@ -58,3 +58,46 @@ export function imbalanceLabel(v: number): { label: string; tone: 'up' | 'down' 
   if (v <= -0.2) return { label: 'Ask-heavy', tone: 'down' };
   return { label: 'Balanced book', tone: 'muted' };
 }
+
+/* ───────────── Week 12: consecutive-snapshot Order-Flow Imbalance (ΔOFI) ─────────────
+ * Cont, Kukanov & Stoikov (2014), "The Price Impact of Order Book Events": between two consecutive book snapshots n−1 → n the best-level
+ * order-flow contribution is
+ *   e_n = 1{Pb_n ≥ Pb_{n−1}}·qb_n − 1{Pb_n ≤ Pb_{n−1}}·qb_{n−1} − 1{Pa_n ≤ Pa_{n−1}}·qa_n + 1{Pa_n ≥ Pa_{n−1}}·qa_{n−1}
+ * (P = best price, q = quantity at it; b = bid, a = ask). Positive = net buying pressure added to the book, negative = selling pressure.
+ * Unlike the static OBI_λ it measures what CHANGED, so a wall that merely sits there scores 0. Still a heuristic of resting orders.
+ */
+export interface BestQuote { bidPx: number; bidQty: number; askPx: number; askQty: number }
+export interface Ofi {
+  /** e_n in shares (best level, one snapshot step) */
+  value: number;
+  /** e_n ÷ (qb_n + qa_n + qb_{n−1} + qa_{n−1}) — bounded to [−1, +1] so it is comparable across stocks */
+  normalised: number;
+}
+
+/** best bid / best ask of a snapshot; null when either side is empty */
+export function bestQuote(bids: DepthLevel[], asks: DepthLevel[]): BestQuote | null {
+  const b = clean(bids).sort((x, y) => y.price - x.price)[0];
+  const a = clean(asks).sort((x, y) => x.price - y.price)[0];
+  return b && a ? { bidPx: b.price, bidQty: b.qty, askPx: a.price, askQty: a.qty } : null;
+}
+
+/** ΔOFI between two consecutive snapshots (CKS 2014, best level) */
+export function orderFlowImbalance(prev: BestQuote, cur: BestQuote): Ofi {
+  const bid = (cur.bidPx >= prev.bidPx ? cur.bidQty : 0) - (cur.bidPx <= prev.bidPx ? prev.bidQty : 0);
+  const ask = -(cur.askPx <= prev.askPx ? cur.askQty : 0) + (cur.askPx >= prev.askPx ? prev.askQty : 0);
+  const value = bid + ask;
+  const scale = prev.bidQty + prev.askQty + cur.bidQty + cur.askQty;
+  return { value, normalised: scale > 0 ? value / scale : 0 };
+}
+
+/** Σ e_n over a run of snapshots (oldest first): the OFI of the whole window. Fewer than two valid snapshots → null. */
+export function cumulativeOfi(snaps: (BestQuote | null)[]): Ofi | null {
+  let value = 0, scale = 0, steps = 0;
+  for (let i = 1; i < snaps.length; i++) {
+    const p = snaps[i - 1], c = snaps[i];
+    if (!p || !c) continue;
+    const e = orderFlowImbalance(p, c);
+    value += e.value; scale += p.bidQty + p.askQty + c.bidQty + c.askQty; steps++;
+  }
+  return steps ? { value, normalised: scale > 0 ? value / scale : 0 } : null;
+}

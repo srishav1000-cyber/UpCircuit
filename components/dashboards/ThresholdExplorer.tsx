@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 
 // Threshold & Sensitivity Explorer: reads the pre-computed sweep in public/backtest-heuristics.json (scripts/backtest-heuristics.ts) and lets the viewer move
 // the three thresholds that matter. Nothing is recomputed in the browser and nothing is invented: every number shown is a cell of the published grid.
-const GOLD = '#d4a64a', TEAL = '#2dd4bf', HI = '#f8fafc', LO = '#cbd5e1';
+const GOLD = '#d4a64a', TEAL = '#2dd4bf', HI = 'rgb(var(--c-ink))', LO = 'rgb(var(--c-muted))';
 
 export interface SweepMetrics { flags: number; tp: number; fp: number; precision: number | null; recallSpoof: number | null; recallFlicker: number | null; recall: number | null; f1: number | null; per1000: number }
 export interface SweepCell { lambda: number; wallMultiple: number; surge: number; baseline: SweepMetrics; composite: SweepMetrics; fpReductionPct: number | null }
@@ -32,7 +32,7 @@ function Slider({ label, values, idx, onChange, testid, fmt = (v: number) => Str
 
 function Row({ label, a, b, better }: { label: string; a: string; b: string; better?: 'up' | 'down' | null }) {
   return (
-    <tr className="border-t border-white/5">
+    <tr className="border-t border-ink/5">
       <th scope="row" className="py-1 pr-2 text-left font-normal" style={{ color: LO }}>{label}</th>
       <td className="num py-1 text-right font-semibold" style={{ color: GOLD }}>{a}</td>
       <td className="num py-1 text-right font-semibold" style={{ color: better === 'up' ? TEAL : HI }}>{b}</td>
@@ -76,7 +76,7 @@ export function ThresholdExplorer({ data }: { data: ExplorerData }) {
   const b = sel?.baseline, c = sel?.composite;
   const f1Up = b && c && b.f1 !== null && c.f1 !== null ? (c.f1 > b.f1 ? 'up' : null) : null;
   return (
-    <div data-testid="threshold-explorer" className="mt-3 border-t border-white/10 pt-3">
+    <div data-testid="threshold-explorer" className="mt-3 border-t border-ink/10 pt-3">
       <div className="mb-2 flex flex-wrap items-baseline gap-2">
         <h4 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: HI }}>Threshold &amp; sensitivity explorer</h4>
         <span className="text-[10px]" style={{ color: LO }}>pre-computed grid · {sw.cells.length} cells · confirmation needs ≥ {sw.fixed.minSignals} of: |OBI<sub>λ</sub>| ≥ {sw.fixed.obiMin}, R(t) ≥ slider, spread ≥ {sw.fixed.spreadMult}× rolling median</span>
@@ -100,7 +100,7 @@ export function ThresholdExplorer({ data }: { data: ExplorerData }) {
                 <Row label="Flags / 1 000 snapshots" a={num(b.per1000, 3)} b={num(c.per1000, 3)} />
                 <Row label="False positives" a={String(b.fp)} b={String(c.fp)} />
               </tbody>
-              <tfoot><tr className="border-t border-white/10"><th scope="row" className="py-1 text-left font-semibold" style={{ color: LO }}>False-positive reduction</th><td colSpan={2} className="num py-1 text-right text-[13px] font-bold" style={{ color: TEAL }} data-testid="explorer-fp-reduction">{sel.fpReductionPct === null ? 'N/A' : `${sel.fpReductionPct.toFixed(1)}%`}</td></tr></tfoot>
+              <tfoot><tr className="border-t border-ink/10"><th scope="row" className="py-1 text-left font-semibold" style={{ color: LO }}>False-positive reduction</th><td colSpan={2} className="num py-1 text-right text-[13px] font-bold" style={{ color: TEAL }} data-testid="explorer-fp-reduction">{sel.fpReductionPct === null ? 'N/A' : `${sel.fpReductionPct.toFixed(1)}%`}</td></tr></tfoot>
             </table>
           )}
         </div>

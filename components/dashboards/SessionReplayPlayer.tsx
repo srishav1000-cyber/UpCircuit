@@ -2,6 +2,8 @@
 // Post-market Historical Session Replay ("Market DVR"): replays ONE recorded NSE session (09:15–15:30 IST) from precomputed frames fetched
 // from GET /api/market/session-replay. Read-only: this component owns its own state (clock, speed, loaded session) and never touches the live
 // engine, live quotes or any database; the only network call is the GET below.
+import { SymbolPicker } from '@/components/SymbolPicker';
+import { useInstruments } from '@/hooks/useInstruments';
 import { loadAnchors } from '@/lib/priceAnchors';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useOffline } from '../OfflineContext';
@@ -13,7 +15,6 @@ import {
 } from '@/lib/sessionReplay';
 
 const GOLD = '#d4a64a', TEAL = '#2dd4bf', UP = '#34d399', DOWN = '#f87171';
-const PRESETS = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'ITC', 'LT', 'BHARTIARTL', 'TATAMOTORS'];
 const KIND_COLOR: Record<MomentKind, string> = { orb_up: UP, orb_down: DOWN, surge: GOLD, vwap_cross_up: TEAL, vwap_cross_down: '#fb923c', circuit_near: '#c084fc', circuit_touch: '#f43f5e' };
 const KIND_TAG: Record<MomentKind, string> = { orb_up: 'ORB ↑', orb_down: 'ORB ↓', surge: 'R(t)', vwap_cross_up: 'VWAP ↑', vwap_cross_down: 'VWAP ↓', circuit_near: 'CIRCUIT', circuit_touch: 'CIRCUIT' };
 const fmt = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? 'N/A' : n.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }));
@@ -26,7 +27,8 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
   const getToken = useContext(AuthCtx)?.getToken;
   const days = useMemo(() => lastTradingDays(Date.now()), []);
   const [sym, setSym] = useState(symbol.toUpperCase());
-  const [draft, setDraft] = useState(symbol.toUpperCase());
+  const instruments = useInstruments();
+  const [, setDraft] = useState(symbol.toUpperCase());
   const [date, setDate] = useState(days[0]);
   const [band, setBand] = useState<number | null>(null);
   const [speedId, setSpeedId] = useState('express');
@@ -58,7 +60,8 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
     return () => { dead = true; };
   }, [sym, date, band, synth, getToken]);
 
-  const session = load.state === 'ok' ? load.session : null;
+  // the header never shows a symbol other than the one picked: a stale session is hidden the instant the selection changes
+  const session = load.state === 'ok' && load.session.symbol.toUpperCase() === sym && load.session.date === date ? load.session : null;
   useEffect(() => { onProvenance?.(session ? (session.synthetic ? 'synthetic' : 'recorded') : null); }, [session, onProvenance]);
   // offline demo mode: when neither recorded ticks nor Yahoo bars can be loaded, open the LABELLED synthetic session automatically (no empty panel)
   const canSynth = load.state === 'error' && !!load.canSynth;
@@ -88,10 +91,10 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
   const path = (get: (x: (typeof fr)[number]) => number | null) => fr.slice(0, idx + 1).map((x, k, a) => { const v = get(x); return v == null ? '' : `${a.slice(0, k).some((y) => get(y) != null) ? 'L' : 'M'}${X(x.i).toFixed(1)},${Y(v).toFixed(1)}`; }).join('');
   const orEnd = fr.findIndex((x) => x.orState !== 'forming');
 
-  const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-white/[0.09]';
-  const field = 'rounded border border-white/15 bg-transparent px-2 py-1 text-[12px] text-ink';
+  const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-ink/[0.05] px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-ink/[0.09]';
+  const field = 'rounded border border-ink/15 bg-transparent px-2 py-1 text-[12px] text-ink';
   const card = (label: string, value: string, sub: string, tid: string, color?: string) => (
-    <div key={tid} className="min-w-0 rounded-lg border border-white/10 p-2" data-testid={tid}>
+    <div key={tid} className="min-w-0 rounded-lg border border-ink/10 p-2" data-testid={tid}>
       <div className="text-[10px] uppercase tracking-wide text-muted">{label}</div>
       <div className="num truncate text-[14px] font-bold" style={{ color: color ?? undefined }}>{value}</div>
       <div className="num truncate text-[10px] text-muted">{sub}</div>
@@ -103,17 +106,15 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
       <p data-testid="replay-disclosure" className="mb-2 text-[11px] text-muted">
         <Film size={11} className="mr-1 inline" aria-hidden />Historical session replay: an NSE session, 09:15–15:30 IST ({SESSION_MINUTES} one-minute bars). Read-only — it never changes live quotes, the surveillance engine or any stored data. Speeds are multiples of real time (1× = a full day takes 6 h 15 min); a minute appears once it has closed.
       </p>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); const s = draft.trim().toUpperCase(); if (/^[A-Z0-9&._-]{1,24}$/.test(s)) { setSynth(false); setSym(s); } }}>
-        <label className="text-[11px] text-muted">Symbol <input data-testid="replay-symbol" list="replay-syms" value={draft} onChange={(e) => setDraft(e.target.value.toUpperCase())} className={`${field} ml-1 w-28`} /></label>
-        <datalist id="replay-syms">{[...new Set([symbol.toUpperCase(), ...PRESETS])].map((s) => <option key={s} value={s} />)}</datalist>
-        <button type="submit" className="rounded border border-white/15 px-2 py-1 text-[11px] text-ink hover:bg-white/[0.06]" data-testid="replay-load">Load</button>
-        <label className="text-[11px] text-muted">Date <select data-testid="replay-date" value={date} onChange={(e) => { setSynth(false); setDate(e.target.value); }} className={`${field} ml-1`}>{days.map((d) => <option key={d} value={d} className="bg-black">{d}</option>)}</select></label>
-        <label className="text-[11px] text-muted" title="NSE price band of the stock; Yahoo does not carry it, so circuit proximity is N/A unless you set it">Band <select data-testid="replay-band" value={band ?? ''} onChange={(e) => setBand(e.target.value ? Number(e.target.value) : null)} className={`${field} ml-1`}><option value="" className="bg-black">N/A</option>{[5, 10, 20].map((b) => <option key={b} value={b} className="bg-black">{b}%</option>)}</select></label>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
+        <label className="text-[11px] text-muted">Symbol <SymbolPicker className="ml-1" testId="replay-symbol" instruments={instruments} value={sym} onSelect={(s) => { setSynth(false); setDraft(s); setSym(s); }} /></label>
+        <label className="text-[11px] text-muted">Date <select data-testid="replay-date" value={date} onChange={(e) => { setSynth(false); setDate(e.target.value); }} className={`${field} ml-1`}>{days.map((d) => <option key={d} value={d} className="bg-panel">{d}</option>)}</select></label>
+        <label className="text-[11px] text-muted" title="NSE price band of the stock; Yahoo does not carry it, so circuit proximity is N/A unless you set it">Band <select data-testid="replay-band" value={band ?? ''} onChange={(e) => setBand(e.target.value ? Number(e.target.value) : null)} className={`${field} ml-1`}><option value="" className="bg-panel">N/A</option>{[5, 10, 20].map((b) => <option key={b} value={b} className="bg-panel">{b}%</option>)}</select></label>
       </form>
 
       {load.state === 'loading' && <p className="mt-3 text-muted" data-testid="replay-loading">Loading {sym} · {date}…</p>}
       {load.state === 'error' && (
-        <div className="mt-3 rounded-lg border border-white/10 p-3" data-testid="replay-error" role="status">
+        <div className="mt-3 rounded-lg border border-ink/10 p-3" data-testid="replay-error" role="status">
           <p className="text-[12px] text-ink">Replay unavailable for {sym} on {date}: {load.message}</p>
           {load.canSynth && <button type="button" className={`${btn} mt-2`} data-testid="replay-synth" onClick={() => setSynth(true)}>Load labelled synthetic demo session</button>}
         </div>
@@ -129,9 +130,9 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button type="button" data-testid="replay-play" className={btn} onClick={() => { if (clock >= SESSION_SECONDS) setClock(0); setPlaying((p) => !p); }}>{playing ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}{playing ? 'Pause' : clock >= SESSION_SECONDS ? 'Replay' : clock > 0 ? 'Resume' : 'Play'}</button>
-            <button type="button" data-testid="replay-reset" className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-1 text-[11px] text-ink hover:bg-white/[0.06]" onClick={() => { setPlaying(false); setClock(0); }}><RotateCcw size={12} aria-hidden /> Reset</button>
+            <button type="button" data-testid="replay-reset" className="inline-flex items-center gap-1 rounded border border-ink/15 px-2 py-1 text-[11px] text-ink hover:bg-ink/[0.06]" onClick={() => { setPlaying(false); setClock(0); }}><RotateCcw size={12} aria-hidden /> Reset</button>
             <div role="radiogroup" aria-label="Playback speed" className="flex flex-wrap gap-1">
-              {REPLAY_SPEEDS.map((s) => <button key={s.id} type="button" role="radio" aria-checked={s.id === speedId} data-testid={`replay-speed-${s.id}`} onClick={() => setSpeedId(s.id)} className={`rounded border px-2 py-1 text-[11px] font-semibold ${s.id === speedId ? 'border-white/50 bg-white/[0.1] text-ink' : 'border-white/15 text-muted hover:bg-white/[0.06]'}`}>{s.label}</button>)}
+              {REPLAY_SPEEDS.map((s) => <button key={s.id} type="button" role="radio" aria-checked={s.id === speedId} data-testid={`replay-speed-${s.id}`} onClick={() => setSpeedId(s.id)} className={`rounded border px-2 py-1 text-[11px] font-semibold ${s.id === speedId ? 'border-ink/50 bg-ink/[0.1] text-ink' : 'border-ink/15 text-muted hover:bg-ink/[0.06]'}`}>{s.label}</button>)}
             </div>
             <span className="text-[10px] text-muted" data-testid="replay-duration">full day ≈ {dur(fullDaySeconds(speed))}</span>
           </div>
@@ -173,7 +174,7 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
           <ul data-testid="replay-moments" className="mt-1 max-h-48 space-y-0.5 overflow-y-auto">
             {shown.length ? [...shown].reverse().map((m, k) => (
               <li key={`${m.i}-${m.kind}-${k}`}>
-                <button type="button" data-testid="replay-moment" data-kind={m.kind} onClick={() => scrubTo(m.i)} className="flex w-full items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-white/[0.05]">
+                <button type="button" data-testid="replay-moment" data-kind={m.kind} onClick={() => scrubTo(m.i)} className="flex w-full items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-ink/[0.05]">
                   <span className="num text-[11px] font-semibold text-ink">{m.time}</span>
                   <span className="rounded px-1 text-[9px] font-bold" style={{ color: KIND_COLOR[m.kind], border: `1px solid ${KIND_COLOR[m.kind]}` }}>{KIND_TAG[m.kind]}</span>
                   <span className="min-w-0 truncate text-[11px] text-ink">{m.label}</span><span className="num hidden truncate text-[10px] text-muted sm:inline">{m.detail}</span>

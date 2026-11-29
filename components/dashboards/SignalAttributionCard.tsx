@@ -11,8 +11,8 @@ export function SignalAttributionCard({ data, className = '' }: { data: { data?:
   const a = useMemo(() => buildAttribution(data), [data]);
   const th = 'px-2 py-1 text-right text-[10px] font-semibold uppercase tracking-wide text-muted';
   return (
-    <section id="desk-sec-ablation" className={`rounded-xl border border-white/10 bg-white/[0.03] ${className}`} data-testid="signal-attribution" aria-label="Signal attribution and ablation matrix">
-      <header className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
+    <section id="desk-sec-ablation" className={`rounded-xl border border-ink/10 bg-ink/[0.03] ${className}`} data-testid="signal-attribution" aria-label="Signal attribution and ablation matrix">
+      <header className="flex flex-wrap items-center gap-2 border-b border-ink/10 px-3 py-2">
         <h3 className="text-[13px] font-bold text-ink">Signal attribution &amp; ablation matrix</h3>
         <span className="num text-[11px] text-muted" data-testid="ablation-snapshots">{a?.snapshots ? `${a.snapshots.toLocaleString('en-IN')} synthetic snapshots` : 'benchmark N/A'}</span>
       </header>
@@ -25,7 +25,7 @@ export function SignalAttributionCard({ data, className = '' }: { data: { data?:
               <thead><tr><th className="px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted">Detector</th><th className={th}>Precision</th><th className={th}>Recall</th><th className={th}>F1</th><th className={th}>Flags</th><th className={th}>FP</th><th className={th}>FP reduction</th><th className={th}>Δ precision (pts)</th></tr></thead>
               <tbody>
                 {a.rows.map((r) => (
-                  <tr key={r.id} data-testid="ablation-row" data-id={r.id} className={`border-t border-white/10 ${r.id === 'composite' ? 'bg-white/[0.04]' : ''}`}>
+                  <tr key={r.id} data-testid="ablation-row" data-id={r.id} className={`border-t border-ink/10 ${r.id === 'composite' ? 'bg-ink/[0.04]' : ''}`}>
                     <td className="px-2 py-1.5"><div className="font-semibold text-ink">{r.label}</div><div className="text-[10px] text-muted">{r.signals}</div></td>
                     <td className="num px-2 text-right" style={r.best.precision ? { color: TEAL, fontWeight: 700 } : undefined}>{pct(r.precision)}</td>
                     <td className="num px-2 text-right">{pct(r.recall)}</td>

@@ -76,6 +76,12 @@ export function createLocalBackend(store: Store): AuthBackend {
     async signOut() {
       store.removeItem(SESSION);
     },
+    async deleteAccount(user) {
+      const users = read();
+      delete users[normEmail(user.email)];
+      write(users);
+      store.removeItem(SESSION);
+    },
     async accessToken() {
       return null; // demo accounts have no server-verifiable session
     },

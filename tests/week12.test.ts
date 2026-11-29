@@ -17,6 +17,10 @@ import { SurveillanceWorkspace } from '../components/dashboards/SurveillanceWork
 import { ANCHOR_KEY, ANCHOR_CLAMP_PCT, BASELINE, INTRADAY_BAND_PCT, anchorPrice, baselinePrice, clampToAnchor, mergeAnchors, parseAnchors } from '../lib/priceAnchors';
 import { buildReplay } from '../lib/surveillanceReplay';
 import { syntheticBars } from '../lib/sessionReplay';
+import { bestQuote, cumulativeOfi, orderFlowImbalance } from '../lib/depthImbalance';
+import { isEmptyState, seedStarter, STARTER_WATCHLIST, DEFAULT_WATCHLIST, seededKey } from '../lib/watchlist';
+import { PURGE_TABLES, purgeAccountRows } from '../lib/accountPurge';
+import { footerProvenance } from '../lib/offlineDemo';
 import { loadSnapshot } from '../lib/snapshotCache';
 
 const read = (f: string) => readFileSync(f, 'utf8');
@@ -287,4 +291,72 @@ test('wiring: demo stream interval is cleaned up, gated to demo, and the UI labe
   assert.match(read('app/page.tsx'), /engine\.fallback\.has\(s\) \? undefined/); // price alerts skip simulated prices
   assert.match(read('lib/market.ts'), /this\.fallback\.has\(s\)\) return;/); // circuit / surge desk skips simulated prices
   assert.match(read('components/AnalysisActions.tsx'), /flex-nowrap/);
+});
+
+/* ───────────── Week 12 final polish ───────────── */
+test('ΔOFI (Cont–Kukanov–Stoikov 2014): best-level order-flow imbalance between consecutive snapshots', () => {
+  const q = (bidPx: number, bidQty: number, askPx: number, askQty: number) => ({ bidPx, bidQty, askPx, askQty });
+  // unchanged touch → quantity changes only: e = Δqb − Δqa
+  assert.equal(orderFlowImbalance(q(100, 500, 100.05, 400), q(100, 800, 100.05, 300)).value, 300 + 100);
+  // bid price up → full new bid qty counts as buying; ask price up → previous ask qty is removed supply (counts as buying pressure)
+  assert.equal(orderFlowImbalance(q(100, 500, 100.05, 400), q(100.05, 200, 100.1, 250)).value, 200 + 400);
+  // bid price down → old bid qty is lost (−qb_prev); ask price down → new ask qty is added supply (−qa_new)
+  assert.equal(orderFlowImbalance(q(100, 500, 100.05, 400), q(99.95, 600, 100, 700)).value, -500 - 700);
+  // identical snapshots → 0, and normalised value is bounded to [−1, 1]
+  assert.deepEqual(orderFlowImbalance(q(100, 5, 101, 5), q(100, 5, 101, 5)), { value: 0, normalised: 0 });
+  for (const [a, b] of [[q(1, 1e6, 2, 1), q(1.1, 1e6, 2.1, 1)], [q(5, 3, 6, 9), q(4, 9, 5, 3)]] as const) { const n = orderFlowImbalance(a, b).normalised; assert.ok(n >= -1 && n <= 1); }
+  assert.deepEqual(bestQuote([{ price: 99, qty: 10, orders: 1 }, { price: 100, qty: 20, orders: 1 }] as never, [{ price: 101, qty: 5, orders: 1 }, { price: 100.5, qty: 7, orders: 1 }] as never), q(100, 20, 100.5, 7));
+  assert.equal(bestQuote([], [{ price: 1, qty: 1, orders: 1 }] as never), null);
+  assert.equal(cumulativeOfi([q(100, 5, 101, 5)]), null);
+  assert.equal(cumulativeOfi([q(100, 500, 100.05, 400), q(100, 800, 100.05, 300), q(100, 800, 100.05, 300)])!.value, 400);
+});
+
+test('starter watchlist: empty accounts are seeded once, existing lists are never touched', () => {
+  assert.deepEqual([...STARTER_WATCHLIST], ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'BHARTIARTL', 'TATAMOTORS']);
+  assert.deepEqual([...DEFAULT_WATCHLIST], [...STARTER_WATCHLIST]);
+  const empty = { active: 'a', lists: [{ id: 'a', name: 'Main', symbols: [] as string[] }, { id: 'b', name: 'Swing', symbols: [] as string[] }] } as never as Parameters<typeof seedStarter>[0];
+  assert.equal(isEmptyState(empty), true);
+  const seeded = seedStarter(empty);
+  assert.deepEqual(seeded.lists[0].symbols, [...STARTER_WATCHLIST]); assert.deepEqual(seeded.lists[1].symbols, []);
+  const edited = { ...seeded, lists: [{ ...seeded.lists[0], symbols: seeded.lists[0].symbols.filter((x) => x !== 'SBIN').concat('ITC') }, seeded.lists[1]] };
+  assert.equal(seedStarter(edited), edited, 'a non-empty (user-edited) state is returned untouched');
+  assert.match(seededKey('u1'), /wl-seeded:v1:u1$/);
+  const hook = read('hooks/useWatchlist.ts');
+  assert.match(hook, /seedStarter\(ref\.current\)/); assert.match(hook, /seededKey\(uid\)/); assert.match(hook, /settle\(\)/);
+});
+
+test('account delete: service-role purge covers watchlists / alert_rules / profile, then the UI signs out', async () => {
+  const calls: { url: string; method?: string }[] = [];
+  const f = (async (url: string, init?: RequestInit) => { calls.push({ url, method: init?.method }); return { ok: !url.includes('/portfolios'), status: url.includes('/portfolios') ? 404 : 200 } as Response; }) as unknown as typeof fetch;
+  const r = await purgeAccountRows('https://x.supabase.co/', { apikey: 'k' }, 'user-1', f);
+  assert.equal(r.ok, true, 'a missing table (404) is skipped, not fatal');
+  for (const t of ['watchlists', 'alert_rules', 'profiles']) assert.ok(r.deleted.includes(t), t);
+  assert.ok(calls.every((c) => c.method === 'DELETE'));
+  assert.ok(calls.some((c) => c.url.endsWith('/rest/v1/profiles?id=eq.user-1')) && calls.some((c) => c.url.endsWith('/rest/v1/watchlists?user_id=eq.user-1')));
+  assert.equal(PURGE_TABLES.length, calls.length);
+  const bad = await purgeAccountRows('https://x', {}, 'u', (async () => ({ ok: false, status: 500 }) as Response) as unknown as typeof fetch);
+  assert.equal(bad.ok, false); assert.ok(bad.failed.includes('watchlists'));
+  const route = read('app/api/account/delete/route.ts'); assert.match(route, /purgeAccountRows/); assert.match(route, /status === 404/);
+  const auth = read('hooks/useAuth.tsx'); assert.match(auth, /deleteAccount: async/); assert.match(auth, /purgeUserCache\(localStorage, user\.id\)/); assert.match(auth, /\/api\/account\/delete/);
+  assert.match(read('lib/authBackends.ts'), /async deleteAccount\(user\)/);
+  assert.match(read('components/ProfilePopover.tsx'), /<DeleteTestAccount menu \/>/); assert.match(read('app/settings/page.tsx'), /<DeleteTestAccount/);
+  assert.match(read('components/DeleteTestAccount.tsx'), /Delete Test Account/); assert.match(read('components/DeleteTestAccount.tsx'), /alertdialog/);
+});
+
+test('final polish wiring: DVR picker, Search button, theme tokens, logic card, ΔOFI gauge, mode-accurate footer', () => {
+  const player = read('components/dashboards/SessionReplayPlayer.tsx');
+  assert.match(player, /<SymbolPicker/); assert.doesNotMatch(player, /<datalist/); assert.match(player, /load\.session\.symbol\.toUpperCase\(\) === sym/);
+  assert.match(read('components/SymbolPicker.tsx'), /role="combobox"/);
+  assert.match(read('components/Navbar.tsx'), /data-testid="nav-search-btn"/);
+  for (const f of ['components/dashboards/RuleSandbox.tsx', 'components/dashboards/SessionReplayPlayer.tsx', 'components/dashboards/AuditExport.tsx', 'components/dashboards/SurveillanceWorkspace.tsx', 'components/ComplianceWorkspace.tsx']) {
+    const src = read(f); assert.doesNotMatch(src, /bg-\[#0|bg-slate-9|bg-black"|white\/\[|border-white\//, `${f}: hard-coded dark colours`);
+  }
+  assert.match(read('app/globals.css'), /--card: rgb\(var\(--c-panel\)\)/);
+  const card = read('components/dashboards/CircuitLogicCard.tsx');
+  for (const t of ['2%, 5%, 10% or 20%', 'lib/heuristicFlags.ts', 'lib/depthImbalance.ts', 'lib/volumeBaseline.ts', 'lib/analytics/slippage.ts', 'daemon/index.ts', 'ΔOFI']) assert.ok(card.includes(t), t);
+  assert.match(read('components/ComplianceWorkspace.tsx'), /<CircuitLogicCard \/>/);
+  assert.match(read('components/dashboards/OrderImbalanceGauge.tsx'), /data-testid="ofi-block"/);
+  assert.match(footerProvenance('live', null), /SmartAPI/); assert.match(footerProvenance('delayed', null), /Yahoo/);
+  assert.match(footerProvenance('delayed', { kind: 'demo', at: 0, reason: 'manual' }), /Anchored Demo Data/);
+  assert.match(footerProvenance('delayed', { kind: 'saved', at: 1 }), /Saved Snapshot/);
 });

@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '../ui';
 import type { DepthLevel } from '@/lib/types';
+import { bestQuote, orderFlowImbalance, type BestQuote, type Ofi } from '@/lib/depthImbalance';
 import { imbalanceLabel, LEVEL_WEIGHTS, MIN_DEPTH_QTY, obiValue, topFiveImbalance, type ObiMode } from '@/lib/depthImbalance';
 
 const MODE_KEY = 'upcircuit.obiMode';
@@ -48,6 +49,16 @@ export function OrderImbalanceGauge({ bids, asks, symbol, live, simulated = fals
   const lab = imb ? imbalanceLabel(shown) : null;
   const max = imb ? Math.max(1, ...imb.bids, ...imb.asks) : 1;
   const rows = imb ? Array.from({ length: Math.max(imb.bids.length, imb.asks.length) }, (_, i) => ({ bid: imb.bids[i] ?? 0, ask: imb.asks[i] ?? 0 })) : [];
+  // ΔOFI: what changed at the touch between this book snapshot and the previous one (Cont, Kukanov & Stoikov 2014)
+  const prevBest = useRef<{ sym: string; q: BestQuote } | null>(null);
+  const [ofi, setOfi] = useState<Ofi | null>(null);
+  useEffect(() => {
+    const cur = live ? bestQuote(bids, asks) : null;
+    const p = prevBest.current;
+    if (!cur) { setOfi(null); prevBest.current = null; return; }
+    if (p && p.sym === symbol) setOfi(orderFlowImbalance(p.q, cur)); else setOfi(null);
+    prevBest.current = { sym: symbol, q: cur };
+  }, [live, bids, asks, symbol]);
   const W = 220, CX = 110, CY = 100, R = 82;
   const [nx, ny] = imb ? pt(shown, R - 8, CX, CY) : [CX, CY];
 
@@ -92,6 +103,15 @@ export function OrderImbalanceGauge({ bids, asks, symbol, live, simulated = fals
                 ))}
               </div>
               <span className="num text-[10px] text-muted" data-testid="imb-readout" title={`Level weights: ${LEVEL_WEIGHTS.map((w) => w.toFixed(2)).join(', ')}`}>Raw <b className={mode === 'raw' ? 'text-ink' : ''}>{signed(imb.value)}</b> · Weighted <b className={mode === 'weighted' ? 'text-ink' : ''}>{signed(imb.weightedValue)}</b></span>
+            </div>
+            <div className="mt-2 text-center" data-testid="ofi-block" data-ofi={ofi ? String(ofi.value) : 'na'} data-ofi-norm={ofi ? ofi.normalised.toFixed(3) : 'na'}>
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">ΔOFI · consecutive snapshots</span>
+              {ofi ? (
+                <div className={`num text-[13px] font-semibold ${ofi.value > 0 ? 'text-up' : ofi.value < 0 ? 'text-down' : 'text-muted'}`} data-testid="ofi-value">
+                  {ofi.value >= 0 ? '+' : '−'}{fmtQty(Math.abs(Math.round(ofi.value)))} sh <span className="text-[10px] font-normal text-muted">(norm {signed(ofi.normalised)})</span>
+                </div>
+              ) : <div className="text-[11px] text-muted" data-testid="ofi-na">N/A — needs two consecutive book snapshots</div>}
+              <div className="text-[9px] text-muted">eₙ = 1{'{'}Pbₙ≥Pbₙ₋₁{'}'}·qbₙ − 1{'{'}Pbₙ≤Pbₙ₋₁{'}'}·qbₙ₋₁ − 1{'{'}Paₙ≤Paₙ₋₁{'}'}·qaₙ + 1{'{'}Paₙ≥Paₙ₋₁{'}'}·qaₙ₋₁ (Cont, Kukanov &amp; Stoikov 2014)</div>
             </div>
             {mode === 'weighted' && <p className="mt-1 text-center text-[10px] text-muted" data-testid="imb-weighted-note">Alert rules use the raw ratio; the weighted view is for reading the book.</p>}
 

@@ -28,8 +28,8 @@ import type { CircuitEvent } from '@/lib/cloud';
 // Dark slate canvas with gold (attention) and teal (healthy / live) accents; everything else uses the theme tokens.
 const GOLD = '#d4a64a';
 const TEAL = '#2dd4bf';
-const SLATE = 'linear-gradient(180deg, rgb(15 20 30 / 0.92), rgb(11 14 22 / 0.96))';
-const pane = 'rounded-xl border border-white/10 bg-white/[0.03] backdrop-blur-sm';
+const SLATE = 'rgb(var(--c-panel))'; // theme token: readable in Dark, Light and System
+const pane = 'rounded-xl border border-ink/10 bg-ink/[0.03] backdrop-blur-sm';
 
 const fmtN = (n: number) => n.toLocaleString('en-IN');
 const fmtMult = (m: number) => `${m >= 10 ? m.toFixed(1) : m.toFixed(2)}×`;
@@ -39,7 +39,7 @@ type LiveFlag = DepthFlag & { source: 'browser' | 'daemon' };
 
 function PaneHead({ icon, title, right, testid }: { icon: React.ReactNode; title: string; right?: React.ReactNode; testid?: string }) {
   return (
-    <header className="flex items-center gap-2 border-b border-white/10 px-3 py-2" data-testid={testid}>
+    <header className="flex items-center gap-2 border-b border-ink/10 px-3 py-2" data-testid={testid}>
       <span style={{ color: GOLD }} aria-hidden>{icon}</span>
       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h3>
       <div className="ml-auto text-[11px] text-muted">{right}</div>
@@ -56,7 +56,7 @@ interface BacktestFile extends ExplorerData {
 }
 const pctTxt = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? 'N/A' : `${(x * 100).toFixed(d)}%`);
 /** high-contrast text for the dark glass panes (values / labels) */
-const HI = '#f8fafc', LO = '#cbd5e1';
+const HI = 'rgb(var(--c-ink))', LO = 'rgb(var(--c-muted))'; // theme tokens
 const fmtUS = (n: number) => n.toLocaleString('en-US');
 
 /** Compact status card: the intraday volume curve the volume_surge rule compares against, plus the offline heuristic-flag backtest and this session's flag tally. */
@@ -252,7 +252,7 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
   const onSel = useCallback((s: string) => onOpenStock(s), [onOpenStock]);
 
   return (
-    <div data-testid="surveillance-desk" className={`rounded-2xl border border-white/10 p-3 sm:p-4 ${className}`} style={{ background: SLATE }}>
+    <div data-testid="surveillance-desk" className={`rounded-2xl border border-ink/10 p-3 sm:p-4 ${className}`} style={{ background: SLATE }}>
       <header className="mb-3 flex flex-wrap items-center gap-3">
         <div>
           <h2 className="text-[15px] font-bold text-ink"><span style={{ color: GOLD }}>◆</span> Surveillance desk</h2>
@@ -278,12 +278,12 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
             {!near.length ? (
               <p data-testid="desk-circuit-empty" className="py-3 text-center text-[12px] text-muted">No stock in the loaded universe is within {NEAR_PCT}% of a circuit limit right now.</p>
             ) : (
-              <ul className="divide-y divide-white/5">
+              <ul className="divide-y divide-ink/5">
                 {near.map((p) => (
                   <li key={p.symbol} data-testid="desk-circuit-row" className="flex items-center gap-3 py-1.5 text-[12px]">
                     <button type="button" onClick={() => onSel(p.symbol)} className="w-24 truncate text-left font-bold text-ink hover:underline">{p.symbol}</button>
                     <span className={p.dir === 'upper' ? 'text-up' : 'text-down'}>{p.dir === 'upper' ? '▲ upper' : '▼ lower'} {p.band}%</span>
-                    {p.inferred && <span className="rounded border border-white/15 px-1 text-[10px] text-muted" title="The exchange band was not supplied; this is the next 5 / 10 / 20 % band, a heads-up rather than a halt forecast">inferred band</span>}
+                    {p.inferred && <span className="rounded border border-ink/15 px-1 text-[10px] text-muted" title="The exchange band was not supplied; this is the next 5 / 10 / 20 % band, a heads-up rather than a halt forecast">inferred band</span>}
                     <span className="num ml-auto text-muted">LTP {p.ltp.toFixed(2)} · limit {p.limit.toFixed(2)}</span>
                     <span className="num w-14 text-right font-semibold" style={{ color: p.proximityPct <= 0.5 ? GOLD : undefined }}>{p.proximityPct.toFixed(2)}%</span>
                   </li>
@@ -303,7 +303,7 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
             ) : !volRules.length ? (
               <p data-testid="desk-volume-empty" className="py-3 text-center text-[12px] text-muted">No volume-surge rule yet. Add one under Alert rules → “Volume surge”.</p>
             ) : (
-              <ul className="divide-y divide-white/5">
+              <ul className="divide-y divide-ink/5">
                 {volRules.map((r) => {
                   const b = baselines[r.symbol.toUpperCase()];
                   const q = engine.quotes.get(r.symbol);
@@ -321,7 +321,7 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
                         <span className="text-muted">alert at {fmtMult(r.threshold)}</span>
                         <span className="num ml-auto font-semibold" style={{ color: na ? undefined : hit ? GOLD : TEAL }} data-testid="desk-volume-mult">{na ? 'N/A' : fmtMult(m as number)}</span>
                       </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded bg-white/10" aria-hidden>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded bg-ink/10" aria-hidden>
                         <div className="h-full rounded" style={{ width: `${na ? 0 : Math.min(100, ((m as number) / r.threshold) * 100)}%`, background: hit ? GOLD : TEAL }} />
                       </div>
                       <div className="num mt-0.5 text-[11px] text-muted">{na ? `N/A — ${why}` : `today ${fmtN(q!.volume)} · ${vm!.basis === 'time-of-day' ? `typical by ${bucketLabel(vm!.bucket as number)}+ ${fmtN(Math.round(vm!.expected))}` : `typical full day ${fmtN(Math.round(vm!.expected))} (no intraday profile)`} (${b!.sessions} sessions)${hit ? ' · above your multiple' : ''}`}</div>
@@ -350,7 +350,7 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
             ) : (
               <ul className="space-y-2">
                 {flags.map((f, i) => (
-                  <li key={`${f.key}-${f.ts}-${i}`} data-testid="desk-flag" data-kind={f.kind} data-severity={f.severity} data-source={f.source} className="rounded-lg border border-white/10 bg-white/[0.02] p-2 text-[12px]">
+                  <li key={`${f.key}-${f.ts}-${i}`} data-testid="desk-flag" data-kind={f.kind} data-severity={f.severity} data-source={f.source} className="rounded-lg border border-ink/10 bg-ink/[0.02] p-2 text-[12px]">
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" onClick={() => onSel(f.symbol)} className="font-bold text-ink hover:underline">{f.symbol}</button>
                       <span className="text-muted">{f.kind === 'wall' ? 'Resting-order wall' : 'Rapid add / cancel'} · {f.side}</span>
