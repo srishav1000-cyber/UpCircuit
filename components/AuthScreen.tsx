@@ -11,9 +11,20 @@ const field = 'w-full rounded-lg border border-slate-700 bg-slate-950/60 px-4 py
 const SHORT: Record<string, string> = { institutional: 'Institutional', executive: 'Executive / Risk' };
 
 /** Email + password login / sign-up. On sign-up the user picks a plan (Tier 1–3) and a primary role with radio buttons. */
+export const AUTH_LAYOUT_KEY = 'upcircuit:auth-layout';
+
 export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
   const { signIn, signUp, signInWithGoogle, sendOtp, verifyOtp, resetPassword, backend } = useAuth();
-  const [mode, setMode] = useState<'login' | 'signup'>('signup');
+  // Enhanced (default): Log In first + a "Create an account" call-out. Classic: the original screen (Sign Up / Log In tabs, Sign Up first). Remembered per browser.
+  const [layout, setLayout] = useState<'enhanced' | 'classic'>('enhanced');
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  useEffect(() => {
+    try { if (localStorage.getItem(AUTH_LAYOUT_KEY) === 'classic') { setLayout('classic'); setMode('signup'); } } catch { /* storage blocked */ }
+  }, []);
+  const pickLayout = (l: 'enhanced' | 'classic') => {
+    setLayout(l); setMode(l === 'classic' ? 'signup' : 'login'); setErr(null); setInfo(null); setForgot(false);
+    try { localStorage.setItem(AUTH_LAYOUT_KEY, l); } catch { /* storage blocked */ }
+  };
   const [fullName, setFullName] = useState('');
   const [forgot, setForgot] = useState(false); // "Forgot password?" sub-form on the Log In tab
   const [info, setInfo] = useState<string | null>(null);
@@ -106,6 +117,11 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
 
   return (
     <div className="dark flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-950/40 via-slate-950 to-slate-950 p-3 sm:p-6">
+      <div role="group" aria-label="Sign-in screen style" data-testid="auth-layout-toggle" className="absolute right-3 top-3 z-20 flex items-center rounded-full border border-slate-700 bg-slate-900/80 p-0.5 text-[11px] font-semibold text-slate-300">
+        {(['enhanced', 'classic'] as const).map((l) => (
+          <button key={l} type="button" aria-pressed={layout === l} data-testid={`auth-layout-${l}`} onClick={() => pickLayout(l)} className={`rounded-full px-3 py-1 capitalize transition ${layout === l ? 'bg-blue-600 text-white' : 'hover:text-white'}`}>{l}</button>
+        ))}
+      </div>
       <div data-testid="auth-card" className="grid max-h-[96vh] w-full max-w-5xl grid-cols-1 gap-4 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-2xl shadow-black/50 ring-1 ring-white/5 backdrop-blur-xl sm:p-6 md:grid-cols-2 md:gap-8 md:p-8 lg:max-w-6xl lg:gap-14 lg:p-12 xl:max-w-7xl xl:gap-20 xl:p-16">
         {/* LEFT · brand hero */}
         <section className="hidden flex-col justify-center gap-5 md:flex lg:gap-7" data-testid="auth-hero">
@@ -127,13 +143,19 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
             Continue with Google
           </button>
           <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-slate-500"><span className="h-px flex-1 bg-slate-800" />or<span className="h-px flex-1 bg-slate-800" /></div>
-          <div className="grid grid-cols-2 gap-1 rounded-full border border-slate-800 bg-slate-950/70 p-1 text-[12px] font-semibold" role="tablist">
+          {layout === 'enhanced' && (
+            <div data-testid="auth-enhanced-head">
+              <h2 className="text-xl font-bold text-white">{mode === 'login' ? 'Log in to UpCircuit' : 'Create your account'}</h2>
+              <p className="text-[12px] text-slate-400">{mode === 'login' ? 'Welcome back — pick up where you left off.' : 'Free to try — takes under a minute.'}</p>
+            </div>
+          )}
+          {layout === 'classic' && <div className="grid grid-cols-2 gap-1 rounded-full border border-slate-800 bg-slate-950/70 p-1 text-[12px] font-semibold" role="tablist">
             {(['signup', 'login'] as const).map((m) => (
               <button key={m} type="button" role="tab" aria-selected={mode === m} data-testid={`auth-tab-${m}`} onClick={() => { setMode(m); setErr(null); setInfo(null); setForgot(false); }} className={`rounded-full py-2.5 transition ${mode === m ? 'bg-blue-500/20 text-white shadow-[0_0_12px_rgba(59,130,246,0.3)]' : 'text-slate-400 hover:text-slate-200'}`}>
                 {m === 'signup' ? 'Sign Up' : 'Log In'}
               </button>
             ))}
-          </div>
+          </div>}
           <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-slate-950/70 p-1 text-[12px] font-semibold" role="tablist" aria-label="Sign-in method">
             {([['email', 'Email'], ['phone', 'Phone OTP']] as const).map(([m, label]) => (
               <button key={m} type="button" role="tab" aria-selected={method === m} data-testid={`auth-method-${m}`} onClick={() => { setMethod(m); setErr(null); }} className={`rounded-md py-2 transition ${method === m ? 'bg-slate-700/70 text-white' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
@@ -227,6 +249,21 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
           <button type="submit" disabled={busy || (forgot && wait > 0)} data-testid="auth-submit" className="mt-1 w-full rounded-lg bg-gradient-to-r from-blue-600 to-blue-500 px-6 py-4 text-base font-bold lg:text-lg text-white shadow-[0_0_18px_rgba(59,130,246,0.35)] hover:brightness-110 disabled:opacity-60">
             {busy ? 'Please wait…' : forgot && method === 'email' ? (wait > 0 ? `Link sent · resend in ${wait}s` : 'Send reset link') : method === 'phone' ? (otpSent ? 'Verify & continue' : 'Send code') : mode === 'login' ? 'Log In' : 'Create Account'}
           </button>
+          {layout === 'enhanced' && (
+            <div data-testid="auth-enhanced-switch" className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-center">
+              {mode === 'login' ? (
+                <>
+                  <p className="text-[13px] font-semibold text-white">New to UpCircuit?</p>
+                  <button type="button" data-testid="auth-new-account" onClick={() => { setMode('signup'); setErr(null); setInfo(null); setForgot(false); }} className="mt-2 w-full rounded-lg border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-sm font-bold text-emerald-300 hover:bg-emerald-500/20">Create an account</button>
+                </>
+              ) : (
+                <p className="text-[13px] text-slate-300">Already have an account? <button type="button" data-testid="auth-have-account" onClick={() => { setMode('login'); setErr(null); setInfo(null); }} className="font-bold text-blue-400 hover:text-blue-300">Log in</button></p>
+              )}
+              <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-left text-[11px] text-slate-400" data-testid="auth-enhanced-features">
+                {['Live NSE/BSE prices', 'Circuit-hit alerts', 'Surveillance desk', 'Portfolio risk (HHI)'].map((f) => <li key={f}><span className="text-emerald-400">✓</span> {f}</li>)}
+              </ul>
+            </div>
+          )}
           {backend === 'local' && <p className="text-[10px] text-slate-500">Demo mode: accounts are stored only in this browser. Set the Supabase variables for real accounts.</p>}
         </form>
       </div>

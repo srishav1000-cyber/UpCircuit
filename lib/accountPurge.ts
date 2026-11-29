@@ -9,6 +9,7 @@ export const PURGE_TABLES: { table: string; col: string }[] = [
   { table: 'push_subscriptions', col: 'user_id' },
   { table: 'preferences', col: 'user_id' },
   { table: 'user_roles', col: 'user_id' },
+  { table: 'user_profiles', col: 'id' },
   { table: 'profiles', col: 'id' },
 ];
 

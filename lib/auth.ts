@@ -53,6 +53,10 @@ export interface User {
   providers?: string[];
   name?: string;
   avatar?: string;
+  /** Gmail ID saved to user_profiles.gmail_id */
+  gmail?: string;
+  /** the Gmail address was confirmed by linking a Google identity (otherwise it is just typed in) */
+  gmailVerified?: boolean;
 }
 
 export type AuthResult = { ok: true; user: User } | { ok: false; error: string };

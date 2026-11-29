@@ -55,6 +55,35 @@ alter table public.profiles add column if not exists phone          text;
 alter table public.profiles add column if not exists phone_verified boolean not null default false;
 alter table public.profiles add column if not exists updated_at     timestamptz not null default now();
 
+-- ── user_profiles (name · e-mail · Gmail ID · verified mobile · watchlist; also in supabase/migrations/20261129_user_profiles.sql) ──
+create table if not exists public.user_profiles (
+  id             uuid primary key references auth.users(id) on delete cascade,
+  full_name      text not null default '' check (char_length(full_name) <= 60),
+  email          text not null default '',
+  gmail_id       text check (gmail_id is null or gmail_id ~* '^[a-z0-9][a-z0-9.+_-]*@(gmail|googlemail)\.com$'),
+  phone          text check (phone is null or phone ~ '^\+[1-9][0-9]{7,14}$'),
+  phone_verified boolean not null default false,
+  watchlist      text[] not null default '{}' check (cardinality(watchlist) <= 500),
+  updated_at     timestamptz not null default now()
+);
+alter table public.user_profiles enable row level security;
+drop policy if exists user_profiles_select on public.user_profiles;
+drop policy if exists user_profiles_insert on public.user_profiles;
+drop policy if exists user_profiles_update on public.user_profiles;
+drop policy if exists user_profiles_delete on public.user_profiles;
+create policy user_profiles_select on public.user_profiles for select to authenticated using (id = auth.uid());
+create policy user_profiles_insert on public.user_profiles for insert to authenticated with check (id = auth.uid());
+create policy user_profiles_update on public.user_profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+create policy user_profiles_delete on public.user_profiles for delete to authenticated using (id = auth.uid());
+revoke all on public.user_profiles from anon;
+grant select, insert, update, delete on public.user_profiles to authenticated;
+
+create or replace function public.user_profiles_touch() returns trigger language plpgsql as $$
+begin new.updated_at := now(); return new; end $$;
+drop trigger if exists trg_user_profiles_touch on public.user_profiles;
+create trigger trg_user_profiles_touch before update on public.user_profiles for each row execute function public.user_profiles_touch();
+
+
 -- ── portfolios (holdings) ──
 create table if not exists public.portfolios (
   id         uuid primary key default gen_random_uuid(),
@@ -872,6 +901,7 @@ begin
   delete from public.preferences where user_id = me;
   delete from public.ai_signoffs where user_id = me;
   delete from public.user_roles where user_id = me;
+  delete from public.user_profiles where id = me;
   delete from public.profiles where id = me;
 end $$;
 

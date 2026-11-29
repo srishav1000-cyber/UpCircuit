@@ -72,7 +72,7 @@ export function PredictionBacktest({ defaultSymbols, instruments }: { defaultSym
         <div className="relative min-w-[240px] flex-1">
           <div className="flex min-h-9 flex-wrap items-center gap-1 rounded-md border border-line px-1.5 py-1 focus-within:border-accent" data-testid="bt-tags">
             {tags.map((t) => <span key={t} data-testid="bt-tag" className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-[12px] font-semibold text-ink">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => setTags((x) => x.filter((y) => y !== t))} className="text-muted hover:text-ink">×</button></span>)}
-            <input value={q} onChange={(e) => { setQ(e.target.value); setAct(0); }} placeholder={tags.length ? 'Add…' : 'Type RIL, SBI, TATA, a ticker or company…'} aria-label="Add symbols — ticker, company name or short form" data-testid="bt-symbols" autoComplete="off" role="combobox" aria-expanded={sugg.length > 0}
+            <input value={q} onChange={(e) => { setQ(e.target.value); setAct(0); }} placeholder={tags.length ? 'Add…' : 'Type RIL, SBI, TATA, a ticker or company…'} aria-label="Add symbols — ticker, company name or short form" data-testid="bt-symbols" autoComplete="off" role="combobox" aria-controls="bt-suggest-list" aria-expanded={sugg.length > 0}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setAct((a) => Math.min(a + 1, sugg.length - 1)); }
                 else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((a) => Math.max(a - 1, 0)); }
@@ -82,7 +82,7 @@ export function PredictionBacktest({ defaultSymbols, instruments }: { defaultSym
               className="min-w-[8rem] flex-1 bg-transparent px-1 text-[13px] text-ink outline-none placeholder:text-muted" />
           </div>
           {q.trim() && sugg.length > 0 && (
-            <ul role="listbox" data-testid="bt-suggest" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-line bg-panel py-1 shadow-2xl">
+            <ul id="bt-suggest-list" role="listbox" data-testid="bt-suggest" className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-line bg-panel py-1 shadow-2xl">
               {sugg.map((r, i) => <li key={r.symbol} role="option" aria-selected={i === act}><button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { addTags([r.symbol]); setQ(''); }} className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-[12px] ${i === act ? 'bg-line/60' : ''}`}><b className="text-ink">{r.symbol}</b>{r.via && <span className="rounded bg-accent/20 px-1 text-[9px] text-accent">short form</span>}<span className="min-w-0 truncate text-[11px] text-muted">{r.name}</span></button></li>)}
             </ul>
           )}

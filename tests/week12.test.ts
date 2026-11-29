@@ -339,8 +339,8 @@ test('account delete: service-role purge covers watchlists / alert_rules / profi
   const route = read('app/api/account/delete/route.ts'); assert.match(route, /purgeAccountRows/); assert.match(route, /status === 404/);
   const auth = read('hooks/useAuth.tsx'); assert.match(auth, /deleteAccount: async/); assert.match(auth, /purgeUserCache\(localStorage, user\.id\)/); assert.match(auth, /\/api\/account\/delete/);
   assert.match(read('lib/authBackends.ts'), /async deleteAccount\(user\)/);
-  assert.match(read('components/ProfilePopover.tsx'), /<DeleteTestAccount menu \/>/); assert.match(read('app/settings/page.tsx'), /<DeleteTestAccount/);
-  assert.match(read('components/DeleteTestAccount.tsx'), /Delete Test Account/); assert.match(read('components/DeleteTestAccount.tsx'), /alertdialog/);
+  assert.match(read('components/ProfilePopover.tsx'), /<DeleteAccount menu \/>/); assert.match(read('app/settings/page.tsx'), /<DeleteAccount/);
+  assert.match(read('components/DeleteAccount.tsx'), /Delete Account/); assert.match(read('components/DeleteAccount.tsx'), /alertdialog/);
 });
 
 test('final polish wiring: DVR picker, Search button, theme tokens, logic card, ΔOFI gauge, mode-accurate footer', () => {
@@ -406,8 +406,7 @@ test('circuit hit detection: +5.00% UC / −5.00% LC, bands 10/20, non-hits, ded
   clearHitLog(); assert.equal(getHitLog().length, 0);
   assert.equal(istStamp(at), '29 Nov 2026, 14:00:00 IST');
   // wiring
-  assert.match(read('components/Providers.tsx'), /<CircuitHitStack \/>`?|<CircuitHitStack/);
-  assert.match(read('components/CircuitHitStack.tsx'), /z-\[9999\]/); assert.match(read('components/CircuitHitStack.tsx'), /View Hit Log/);
+  assert.doesNotMatch(read('components/Providers.tsx'), /CircuitHitStack/);
   assert.match(read('app/page.tsx'), /useCircuitHitScan/); assert.match(read('components/dashboards/SurveillanceWorkspace.tsx'), /Circuit Hit Log \(Actual LC \/ UC Hits\)/);
 });
 
@@ -424,4 +423,67 @@ test('short-form symbol resolution + preset packs + inline desk search', () => {
   assert.match(read('components/PredictionBacktest.tsx'), /bt-preset-/); assert.match(read('components/PredictionBacktest.tsx'), /bt-suggest/);
   assert.match(read('components/dashboards/DeskSymbolSwitcher.tsx'), /suggestSymbols/);
   assert.match(read('components/ComplianceWorkspace.tsx'), /shrink-0 whitespace-nowrap/);
+});
+
+// ── Polish v2 ──
+import { existsSync } from 'node:fs';
+import { isDeleteConfirmed } from '../components/DeleteAccount';
+import { buildProfilePayload, isGmail, loadUserProfile, needsOnboarding, saveUserProfile, validateGmail } from '../lib/userProfile';
+import { capCounts, capTier, universeTooltip } from '../lib/capTier';
+import { chimeLabel, simProgress } from '../components/SimulatorStatusBar';
+
+test('Delete Account: exact uppercase DELETE gates the button; renamed everywhere; purges user_profiles', () => {
+  assert.equal(isDeleteConfirmed('DELETE'), true);
+  for (const bad of ['delete', 'Delete', 'DELETE ', ' DELETE', 'DELET', '']) assert.equal(isDeleteConfirmed(bad), false, JSON.stringify(bad));
+  const src = read('components/DeleteAccount.tsx');
+  assert.match(src, /disabled=\{step === 'busy' \|\| !isDeleteConfirmed\(typed\)\}/); assert.match(src, /🗑 Delete Account/);
+  for (const f of ['components/ProfilePopover.tsx', 'app/settings/page.tsx', 'components/DeleteAccount.tsx']) assert.doesNotMatch(read(f), /Delete Test Account|DeleteTestAccount|Test account/, f);
+  assert.equal(existsSync('components/DeleteTestAccount.tsx'), false);
+  assert.ok(PURGE_TABLES.some((t) => t.table === 'user_profiles'));
+  assert.match(read('app/api/account/delete/route.ts'), /confirm !== 'DELETE'/);
+  assert.match(read('supabase/migrations/20261129_user_profiles.sql'), /delete from public\.user_profiles where id = me/);
+});
+
+test('user_profiles: payload, RLS migration, first-login onboarding, Gmail, phone_verified, REST sync', async () => {
+  const now = new Date('2026-11-29T10:00:00Z');
+  const full = buildProfilePayload('u1', { fullName: '  Rishav   Singh ', email: ' A@B.COM ', gmailId: 'Rishav@Gmail.com', phone: '+919876543210', phoneVerified: true, watchlist: ['reliance', 'TCS', 'tcs', ' '] }, now);
+  assert.deepEqual(full, { id: 'u1', updated_at: now.toISOString(), full_name: 'Rishav Singh', email: 'a@b.com', gmail_id: 'rishav@gmail.com', phone: '+919876543210', phone_verified: true, watchlist: ['RELIANCE', 'TCS'] });
+  assert.deepEqual(Object.keys(buildProfilePayload('u1', { watchlist: ['X'] }, now)).sort(), ['id', 'updated_at', 'watchlist'], 'partial patch never blanks other columns');
+  assert.equal(needsOnboarding({ id: 'u1' }), true); assert.equal(needsOnboarding({ id: 'u1', name: '  ' }), true);
+  assert.equal(needsOnboarding({ id: 'u1', name: 'Rishav' }), false); assert.equal(needsOnboarding({ id: 'guest' }), false); assert.equal(needsOnboarding(null), false);
+  assert.ok(isGmail('a.b+c@gmail.com')); assert.ok(isGmail('x1@googlemail.com')); assert.ok(!isGmail('a@yahoo.com')); assert.ok(validateGmail('nope'));
+  const calls: { url: string; init: RequestInit }[] = [];
+  const f = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return { ok: true, status: 201, json: async () => [{ id: 'u1', full_name: 'Rishav Singh' }] } as Response; }) as unknown as typeof fetch;
+  assert.equal((await saveUserProfile('https://x.supabase.co/', 'anon', 'tok', full, f)).ok, true);
+  assert.match(calls[0].url, /\/rest\/v1\/user_profiles\?on_conflict=id$/); assert.equal(calls[0].init.method, 'POST');
+  assert.match(String((calls[0].init.headers as Record<string, string>).Prefer), /merge-duplicates/); assert.equal((calls[0].init.headers as Record<string, string>).Authorization, 'Bearer tok');
+  assert.equal(JSON.parse(String(calls[0].init.body))[0].phone_verified, true);
+  assert.equal((await loadUserProfile('https://x.supabase.co', 'anon', 'tok', 'u1', f))?.full_name, 'Rishav Singh');
+  const sql = read('supabase/migrations/20261129_user_profiles.sql');
+  for (const t of ['create table if not exists public.user_profiles', 'full_name', 'gmail_id', 'phone_verified boolean', 'watchlist', 'updated_at', 'enable row level security', 'id = auth.uid()', 'references auth.users(id) on delete cascade']) assert.ok(sql.includes(t), t);
+  assert.match(read('schema.sql'), /create table if not exists public\.user_profiles/);
+  const auth = read('hooks/useAuth.tsx'); assert.match(auth, /saveProfile/); assert.match(auth, /loadUserProfile/); assert.match(auth, /phoneVerified: true \}\)/);
+  assert.match(read('components/ProfileOnboarding.tsx'), /needsOnboarding/); assert.match(read('components/ProfileOnboarding.tsx'), /onboarding-name/);
+  assert.match(read('components/SettingsModal.tsx'), /data-testid="gmail-link"/); assert.match(read('components/SettingsModal.tsx'), /Connect Gmail/);
+});
+
+test('hit stack removed; simulator status bar; Enhanced/Classic auth toggle; navbar inline search; unified cap counts', () => {
+  assert.equal(existsSync('components/CircuitHitStack.tsx'), false);
+  assert.match(read('app/page.tsx'), /<SimulatorStatusBar/); assert.match(read('components/SimulatorStatusBar.tsx'), /Open Hit Log/); assert.match(read('components/SimulatorStatusBar.tsx'), /left-1\/2/);
+  assert.equal(simProgress(0), 0); assert.equal(simProgress(8000), 50); assert.equal(simProgress(99_999), 100);
+  assert.equal(chimeLabel(false, 'default'), 'muted'); assert.match(chimeLabel(true, 'default'), /siren/); assert.equal(chimeLabel(true, 'arpeggio'), 'arpeggio');
+  const a = read('components/AuthScreen.tsx');
+  for (const t of ['auth-layout-toggle', 'auth-layout-${l}', 'New to UpCircuit?', 'Create an account', 'AUTH_LAYOUT_KEY', "layout === 'classic'"]) assert.ok(a.includes(t), t);
+  const nav = read('components/Navbar.tsx'); assert.match(nav, /data-testid="menu-search-input"/); assert.match(nav, /Deep Research/); assert.match(nav, /Set Price Alert/);
+  assert.match(read('app/page.tsx'), /onChangeSymbol=\{setSymbol\}/);
+  // the same stocks in Live (real LTP) and Demo (LTP within ±1.8 % of the anchor) → identical tier counts
+  const live = Array.from({ length: 60 }, (_, i) => ({ symbol: `S${i}`, mcapCr: 20_000 + i * 2_500 }));
+  const demo = live.map((q, i) => ({ ...q, mcapCr: q.mcapCr * (i % 2 ? 1.018 : 0.982) }));
+  const store = new Map();
+  const c1 = capCounts(live, store), c2 = capCounts(demo, store), c3 = capCounts(live.map((q) => ({ ...q, mcapCr: 0 })), store);
+  assert.deepEqual(c2, c1); assert.deepEqual(c3, c1, 'missing cap keeps the last tier'); assert.equal(c1.All, 60); assert.equal(c1.Large + c1.Mid + c1.Small, 60);
+  assert.equal(capTier('X', 150_000, new Map()), 'Large'); assert.equal(capTier('Y', 5_000, new Map()), 'Small');
+  const st = new Map(); capTier('Z', 31_000, st); assert.equal(capTier('Z', 29_500, st), 'Mid', 'inside hysteresis'); assert.equal(capTier('Z', 25_000, st), 'Small', 'clearly below');
+  assert.equal(universeTooltip(258, 8138), '258 tracked liquid equities · Search all 8,138 NSE+BSE stocks above');
+  assert.match(read('components/HomePage.tsx'), /universeTooltip/);
 });

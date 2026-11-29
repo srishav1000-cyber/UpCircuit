@@ -232,7 +232,7 @@ Rules: demo data never raises a circuit alert, is never e-mailed / pushed / logg
 
 ## Week 12 · Final polish
 - **Market DVR picker:** `components/SymbolPicker.tsx` — searchable autocomplete over the whole NSE + BSE master (≈8,138); a pick loads immediately and a stale session header is never shown. Top bar: `🔍 Search` button next to the active stock pill (opens the command palette).
-- **Delete Test Account** (Profile menu + `/settings`, two-step confirm): Supabase → `POST /api/account/delete` (RPC `delete_my_data`, falling back to a service-role purge of watchlists / alert_rules / profile … via `lib/accountPurge.ts`, then the auth user); demo accounts → the local record. Local cache is purged and the user signed out, so the e-mail can sign up again.
+- **Delete Account** (Profile menu + `/settings`; type `DELETE` in capitals to enable the button): Supabase → `POST /api/account/delete` (RPC `delete_my_data`, falling back to a service-role purge of watchlists / alert_rules / profile … via `lib/accountPurge.ts`, then the auth user); demo accounts → the local record. Local cache is purged and the user signed out, so the e-mail can sign up again.
 - **Starter watchlist:** RELIANCE, TCS, HDFCBANK, INFY, ICICIBANK, SBIN, BHARTIARTL, TATAMOTORS — seeded once per user when the list is empty (new sign-up / first sign-in); fully editable afterwards and never re-seeded.
 - **Theme:** surveillance / sandbox / replay / audit cards use theme tokens (`bg-panel`, `text-ink`, `border-ink/…`; CSS aliases `--card`, `--foreground`, `--border`) so Light and System-light are readable. Footer provenance text follows the data mode (Live / Saved Snapshot / Demo).
 - **ΔOFI** (`lib/depthImbalance.ts`, shown on the depth gauge): eₙ per Cont, Kukanov & Stoikov (2014) between consecutive book snapshots, plus a normalised [−1, 1] value. It is a companion reading; the ≥ 2-of-3 confirmation still uses OBI_λ, R(t) and spread widening. Compliance → Alert rules has a collapsible “Circuit Breaker & Anomaly Detection Logic” card (bands, confirmation rule, source files).
@@ -241,3 +241,10 @@ Rules: demo data never raises a circuit alert, is never e-mailed / pushed / logg
 - **Free mobile OTP fallback** (`lib/virtualSms.ts`, `components/VirtualSmsInbox.tsx`): when the phone provider is unsupported / offline / Demo, a 6-digit, 5-minute demo OTP appears in a floating "Virtual SMS Inbox" (Copy / Auto-fill). It does **not** prove phone ownership; the account/link is browser-local.
 - **Circuit Hit Log**: `lib/circuitHits.ts` flags `|move| ≥ band − 0.05 %` (5/10/20; exchange limits when known) over *all* quotes on snapshot load, each tick and simulator runs; shared via `lib/circuitBus.ts` → Navbar popover, Surveillance "Circuit Hit Log" card, and the global `z-[9999]` `CircuitHitStack`.
 - **Short forms** (`lib/symbolAliases.ts`): ril, sbi, hdfc, tata, bajaj, kl … in the desk search and the multi-symbol back-test (+ Nifty Leaders / PSU Banks / Circuit Movers presets).
+
+## Week 12 — polish v2
+- Hit cards no longer overlay the terminal; hits live in the Circuit Hit Log (top bar + Surveillance card). While the ⚡ simulator runs, a top-centre status bar (progress, alarm sound, **Open Hit Log**) shows on every screen.
+- `user_profiles` (`supabase/migrations/20261129_user_profiles.sql`, also in `schema.sql`; RLS own-row): name, e-mail, Gmail ID, verified mobile, watchlist. First sign-in without a name shows an onboarding modal. **Run the migration before deploying** — without it the app still works and saves locally.
+- **Delete Account** needs `DELETE` typed in capitals; `delete_my_data()` / the purge fallback also erase `user_profiles`.
+- Auth screen: Enhanced (default) / Classic toggle, remembered per browser.
+- Top-right symbol dropdown has an inline search; Large/Mid/Small counts use sticky tiers (`lib/capTier.ts`) so they match across Live / Saved / Demo.

@@ -15,6 +15,8 @@ import { useAudioAlerts } from '@/hooks/useAudioAlerts';
 import { appPath } from '@/lib/appUrl';
 import { CircuitLogDrawer } from '@/components/CircuitLogDrawer';
 import { nearLimit, fromHit, mergeHistory } from '@/lib/circuitTracker';
+import { ProfileOnboarding } from '@/components/ProfileOnboarding';
+import { SimulatorStatusBar } from '@/components/SimulatorStatusBar';
 import { useCircuitHitScan, useHitLog } from '@/hooks/useCircuitHitScan';
 import { clearHitLog, OPEN_HIT_LOG_EVENT } from '@/lib/circuitBus';
 import { sendCircuitEmail } from '@/lib/alertEmail';
@@ -119,7 +121,7 @@ function Terminal() {
   const [week7Open, setWeek7Open] = useState(false);
   const { holdings: rawHoldings, setHoldings, resetHoldings } = useHoldings(DEMO_HOLDINGS);
   const { focus, toggle: toggleFocus, welcome, dismissWelcome } = useFocus();
-  const { user, update: updateAccount, getToken } = useAuth();
+  const { user, update: updateAccount, getToken, saveProfile } = useAuth();
   const [plansFor, setPlansFor] = useState<Role | 'any' | null>(null);
   const { news, error: newsError } = useNews();
   const priceAlerts = usePriceAlerts();
@@ -197,6 +199,14 @@ function Terminal() {
     if (getNotify().landing === 'terminal' && !window.location.pathname.startsWith('/terminal') && !new URLSearchParams(window.location.search).get('symbol')) setView('terminal');
   }, [user]);
   const [logOpen, setLogOpen] = useState(false);
+  // keep user_profiles.watchlist in step with the active watchlist (debounced; Supabase accounts only — saveProfile is a local no-op elsewhere)
+  const wlKey = favs.join(',');
+  useEffect(() => {
+    if (!user || user.id === 'guest' || !wlKey) return;
+    const t = setTimeout(() => void saveProfile({ watchlist: favs }), 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wlKey, user?.id]);
   useEffect(() => {
     const open = () => setLogOpen(true);
     window.addEventListener(OPEN_HIT_LOG_EVENT, open);
@@ -435,6 +445,7 @@ function Terminal() {
           indices={engine.indices}
           instruments={instruments}
           onSelect={openStock}
+          onChangeSymbol={setSymbol}
           onOpenIndex={openIndex}
           liveReason={liveReason}
           onOpenWatchlist={() => setWatchOpen(true)}
@@ -448,6 +459,8 @@ function Terminal() {
         />
         <CircuitAlerts log={circuit.log} glow={circuit.glow} audio={audio} onOpen={openChart} onOpenLog={() => setLogOpen(true)} />
         <CircuitAlertOverlay log={circuit.log} audioOn={audio.on} />
+        <ProfileOnboarding />
+        <SimulatorStatusBar active={demo.active} symbols={demo.symbols} audioOn={audio.on} hits={hitLog.filter((h) => h.provenance === 'simulator').length} onOpenLog={() => setLogOpen(true)} onStop={demo.stop} />
         <CircuitLogDrawer open={logOpen} onClose={() => setLogOpen(false)} history={allHistory} near={logOpen ? nearLimit(engine.quotes.values()) : []} nameOf={(s) => engine.master.get(s)?.name ?? engine.quotes.get(s)?.name ?? ''} onAnalyze={openStock} onClear={() => { circuit.clearLog(); clearHitLog(); }} synced={!!(cloud && cloudUser)} />
         {welcome && <WelcomeBanner onDismiss={dismissWelcome} />}
         <CommandPalette open={paletteOpen} onClose={() => { setPaletteOpen(false); setNamePrompt(null); }} commands={paletteCommands} dynamic={paletteStocks} namePrompt={namePrompt} />

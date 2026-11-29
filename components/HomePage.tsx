@@ -4,7 +4,8 @@ import { TickPriceFlash } from './TickPriceFlash';
 import { useMemo, useState } from 'react';
 import type { MarketEngine } from '@/lib/market';
 import type { NewsResponse, Quote } from '@/lib/types';
-import { breadth, capClass, dayPct, topMovers, type CapClass } from '@/lib/analytics';
+import { capCounts, capTier, universeTooltip } from '@/lib/capTier';
+import { breadth, dayPct, topMovers, type CapClass } from '@/lib/analytics';
 import { fmt, fmtCompact, fmtCr, fmtPct, fmtSigned, tone } from '@/lib/format';
 import { Badge, Card, Sparkline } from './ui';
 import { MarketNews } from './MarketNews';
@@ -89,15 +90,14 @@ export function HomePage({ engine, news, newsError, onOpenStock, instruments, on
   const [sector, setSector] = useState<SectorId | null>(null);
   const all = Array.from(engine.quotes.values());
   const counts = useMemo(() => {
-    const c: Record<CapFilter, number> = { All: all.length, Large: 0, Mid: 0, Small: 0 };
-    all.forEach((q) => c[capClass(q.mcapCr)]++);
+    const c: Record<CapFilter, number> = capCounts(all); // sticky tiers → identical in Live / Saved / Demo
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all.length, Math.round(engine.totalMcapCr() / 1e5)]);
 
   const sectorStats = engine.sectorStats();
   const activeSector = sector ? sectorStats.find((x) => x.id === sector) ?? null : null;
-  const byCap = cap === 'All' ? all : all.filter((q) => capClass(q.mcapCr) === cap);
+  const byCap = cap === 'All' ? all : all.filter((q) => capTier(q.symbol, q.mcapCr) === cap);
   const pool = sector ? byCap.filter((q) => sectorOf(q.symbol, q.sector) === sector) : byCap;
   const constituents = sector ? [...pool].sort((a, b) => dayPct(b) - dayPct(a)).slice(0, 60) : [];
   const gainers = topMovers(pool, 'gainers');
@@ -148,6 +148,8 @@ export function HomePage({ engine, news, newsError, onOpenStock, instruments, on
                 key={c}
                 onClick={() => setCap(c)}
                 aria-pressed={cap === c}
+                title={c === 'All' ? universeTooltip(counts.All, instruments?.length || 8138) : undefined}
+                data-testid={`cap-${c}`}
                 className={`rounded-full border px-3 py-1 text-[12px] font-semibold ${cap === c ? 'border-accent bg-accent/15 text-accent' : 'border-line text-muted hover:text-ink'}`}
               >
                 {c === 'All' ? 'All' : `${c} cap`} <span className="num ml-0.5 text-[10px] opacity-90">{counts[c]}</span>

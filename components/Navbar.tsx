@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { buildIndex, searchInstruments } from '@/lib/fuzzy';
+import { suggestSymbols } from '@/lib/symbolAliases';
 import type { IndexQuote, Instrument } from '@/lib/types';
 import { feedBadge, isMarketOpen, smartApiStatus, type FeedConn, type FeedMode, type Health, type LiveReason } from '@/lib/market';
 import type { Persona } from '@/lib/personas';
@@ -37,6 +39,8 @@ interface Props {
   instruments: Instrument[];
   /** a stock was chosen from universal search → open research */
   onSelect: (symbol: string) => void;
+  /** change only the active symbol (no navigation) — powers the inline search inside the top-right symbol dropdown */
+  onChangeSymbol?: (symbol: string) => void;
   /** an index card in the ticker was clicked → chart it */
   onOpenIndex?: (id: string) => void;
   /** the stock the analytical actions apply to (last selected) */
@@ -247,8 +251,37 @@ function StatusPill({ mode, conn, liveReason }: { mode: FeedMode; conn: FeedConn
   );
 }
 
+/** Inline stock search inside the symbol dropdown: type a ticker, company name or short form (ril, sbi…) and pick — the active symbol changes in place. */
+function MenuSearch({ instruments, onPick }: { instruments: Instrument[]; onPick: (symbol: string) => void }) {
+  const [q, setQ] = useState('');
+  const [act, setAct] = useState(0);
+  const index = useMemo(() => buildIndex(instruments), [instruments]);
+  const names = useMemo(() => new Map(instruments.map((i) => [i.symbol, i.name])), [instruments]);
+  const res = useMemo(() => suggestSymbols(q, (x, n) => searchInstruments(index, x, n).map((r) => ({ symbol: r.symbol, name: r.name })), (x) => names.get(x), (x) => names.has(x), 6), [q, index, names]);
+  const pick = (s: string) => { onPick(s); setQ(''); };
+  return (
+    <div className="border-b border-line p-2" data-testid="menu-search">
+      <input value={q} onChange={(e) => { setQ(e.target.value); setAct(0); }} autoComplete="off" role="combobox" aria-controls="menu-search-list" aria-expanded={res.length > 0} aria-label="Search any stock to make it the active symbol" data-testid="menu-search-input"
+        placeholder={`Search ${instruments.length.toLocaleString('en-IN')} stocks…`}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setAct((a) => Math.min(a + 1, res.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((a) => Math.max(a - 1, 0)); }
+          else if (e.key === 'Enter' && res[act]) { e.preventDefault(); pick(res[act].symbol); }
+        }}
+        className="w-full rounded border border-line bg-transparent px-2 py-1 text-[12px] text-ink outline-none placeholder:text-muted focus:border-accent" />
+      {q.trim() && (
+        <ul id="menu-search-list" role="listbox" data-testid="menu-search-list" className="mt-1 max-h-48 overflow-auto">
+          {res.length ? res.map((r, i) => (
+            <li key={r.symbol} role="option" aria-selected={i === act}><button type="button" onClick={() => pick(r.symbol)} className={`flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-[12px] hover:bg-line ${i === act ? 'bg-line' : ''}`}><b className="text-ink">{r.symbol}</b><span className="min-w-0 truncate text-[10px] text-muted">{r.name}</span></button></li>
+          )) : <li className="px-2 py-1 text-[11px] text-muted">No match</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Below 1400 px the three analytical actions collapse into one menu. */
-function ActionsMenu({ symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, onOpenWatchlist, onSwitchSymbol, className = '' }: Pick<Props, 'symbol' | 'watchlisted' | 'activeAlerts' | 'onDeepResearch' | 'onToggleWatchlist' | 'onSetAlert' | 'onOpenWatchlist'> & { onSwitchSymbol?: () => void; className?: string }) {
+function ActionsMenu({ symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, onOpenWatchlist, onSwitchSymbol, instruments, onChangeSymbol, className = '' }: Pick<Props, 'instruments' | 'onChangeSymbol' | 'symbol' | 'watchlisted' | 'activeAlerts' | 'onDeepResearch' | 'onToggleWatchlist' | 'onSetAlert' | 'onOpenWatchlist'> & { onSwitchSymbol?: () => void; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -267,7 +300,8 @@ function ActionsMenu({ symbol, watchlisted, activeAlerts, onDeepResearch, onTogg
       {open && (
         <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-56 max-w-[calc(100vw-1rem)] rounded-md border border-line bg-panel py-1 text-[13px] shadow-2xl shadow-black/40">
           <div className="border-b border-line px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">{symbol}</div>
-          {onSwitchSymbol && <button role="menuitem" data-testid="switch-symbol" onClick={run(onSwitchSymbol)} className="flex w-full items-center justify-between border-b border-line px-3 py-2 text-left text-ink hover:bg-line"><span>⇄ Switch Symbol…</span><kbd className="rounded border border-line px-1 text-[10px] text-muted">/</kbd></button>}
+          {onChangeSymbol && instruments?.length ? <MenuSearch instruments={instruments} onPick={onChangeSymbol} /> : null}
+          {onSwitchSymbol && !onChangeSymbol && <button role="menuitem" data-testid="switch-symbol" onClick={run(onSwitchSymbol)} className="flex w-full items-center justify-between border-b border-line px-3 py-2 text-left text-ink hover:bg-line"><span>⇄ Switch Symbol…</span><kbd className="rounded border border-line px-1 text-[10px] text-muted">/</kbd></button>}
           <button role="menuitem" onClick={run(onDeepResearch)} className="block w-full px-3 py-2 text-left text-ink hover:bg-line">🔍 Deep Research</button>
           <button role="menuitem" onClick={run(onOpenWatchlist ?? onToggleWatchlist)} className="block w-full px-3 py-2 text-left text-ink hover:bg-line">{onOpenWatchlist ? '⭐ Watchlist' : watchlisted ? '⭐ In Watchlist (remove)' : '⭐ Add to Watchlist'}</button>
           <button role="menuitem" onClick={run(onSetAlert)} className="flex w-full items-center justify-between px-3 py-2 text-left text-ink hover:bg-line">
@@ -354,14 +388,14 @@ function AvatarMenu({ mode, conn, liveReason, onPlans }: { mode: FeedMode; conn:
 /** no command palette wired (tests / embeds): focus the top-bar search box instead */
 const onSwitchSymbolFallback = () => (document.querySelector('[data-testid="search-input"]') as HTMLInputElement | null)?.focus();
 
-export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, audioOn = true, onToggleAudio, circuitCount = 0, onOpenCircuitLog, demo, indices, instruments, onSelect, onOpenIndex, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, searchRef, mode, liveReason, conn, onOpenWatchlist, priceOf, onOpenImport, onAsk, showCompliance = false, onPalette }: Props) {
+export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, audioOn = true, onToggleAudio, circuitCount = 0, onOpenCircuitLog, demo, indices, instruments, onSelect, onChangeSymbol, onOpenIndex, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, searchRef, mode, liveReason, conn, onOpenWatchlist, priceOf, onOpenImport, onAsk, showCompliance = false, onPalette }: Props) {
   /** the "/" shortcut as a menu item: focus whichever search box is on screen (there is one per breakpoint row) */
   const switchSymbol = () => {
     const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-testid="search-input"]'));
     const el = boxes.find((b) => b.offsetParent !== null) ?? searchRef.current;
     el?.focus(); el?.select();
   };
-  const actionProps = { symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, onOpenWatchlist, onSwitchSymbol: switchSymbol };
+  const actionProps = { instruments, onChangeSymbol, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, onOpenWatchlist, onSwitchSymbol: switchSymbol };
   return (
     <header className="relative">
       <div className="flex h-[52px] items-center gap-2 border-b border-line bg-panel px-3 md:gap-3">

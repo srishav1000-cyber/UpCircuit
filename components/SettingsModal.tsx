@@ -12,6 +12,7 @@ import { useNotify } from '@/hooks/useNotify';
 import { usePushToggle } from '@/hooks/usePushToggle';
 import { usePWA } from '@/components/PWAProvider';
 import { OtpInput } from '@/components/AuthScreen';
+import { isGmail, validateGmail } from '@/lib/userProfile';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ROLES, OTP_RE, canUse, maskPhone, normalizeIndianMobile, planFor, planOf } from '@/lib/auth';
 import { backupFilename, buildBackup, forceSync, readSnapshot } from '@/lib/backup';
@@ -171,6 +172,46 @@ function GoogleLink() {
   );
 }
 
+function GmailLink() {
+  const { user, backend, linkGoogle, saveProfile } = useAuth();
+  const [val, setVal] = useState('');
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!user) return null;
+  const googleLinked = !!user.providers?.includes('google');
+  const save = async () => {
+    setErr(''); setOk('');
+    const e = validateGmail(val);
+    if (e) return setErr(e);
+    setBusy(true);
+    const r = await saveProfile({ gmailId: val.trim() });
+    setBusy(false);
+    if (!r.ok) return setErr(r.error);
+    setOk(r.synced ? 'Gmail ID saved to your profile.' : 'Gmail ID saved on this device.');
+    setVal('');
+  };
+  // a Google identity on a @gmail.com account IS the verified Gmail ID
+  const verifiedGmail = googleLinked && isGmail(user.email) ? user.email : user.gmailVerified ? user.gmail : undefined;
+  return (
+    <section className={card} data-testid="gmail-link">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className={h2}>Gmail ID</h3>
+        {verifiedGmail ? <span className="rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up" data-testid="gmail-status">✓ VERIFIED</span> : <span className="rounded bg-line px-1.5 py-0.5 text-[10px] font-bold text-muted" data-testid="gmail-status">{user.gmail ? 'SAVED · NOT VERIFIED' : 'NOT SET'}</span>}
+      </div>
+      {(verifiedGmail ?? user.gmail) && <div className="mt-1 text-sm text-ink" data-testid="gmail-current">{verifiedGmail ?? user.gmail}</div>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <input value={val} onChange={(e) => setVal(e.target.value)} type="email" placeholder="name@gmail.com" aria-label="Gmail ID" data-testid="gmail-input" className="min-w-[12rem] flex-1 rounded-md border border-line bg-transparent px-3 py-1.5 text-[13px] text-ink outline-none focus:border-accent" />
+        <button type="button" className={primary} disabled={busy} data-testid="gmail-save" onClick={() => void save()}>{busy ? 'Saving…' : 'Save Gmail ID'}</button>
+        {!googleLinked && backend === 'supabase' && <button type="button" className={btn} data-testid="gmail-connect" onClick={async () => { setErr(''); const r = await linkGoogle('/settings'); if (r.error && !/Redirecting/.test(r.error)) setErr(r.error); }}>Connect Gmail (Google)</button>}
+      </div>
+      <p className="mt-1 text-[11px] text-muted">A typed Gmail ID is saved but unverified; connecting Google verifies it.</p>
+      {ok && <p role="status" data-testid="gmail-ok" className="mt-2 rounded-md bg-up/10 px-3 py-2 text-[12px] text-up">{ok}</p>}
+      {err && <p role="alert" data-testid="gmail-error" className="mt-2 rounded-md bg-down/10 px-3 py-2 text-[12px] text-down">{err}</p>}
+    </section>
+  );
+}
+
 function ProfileTab() {
   const { user, update, signOut, backend } = useAuth();
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -198,6 +239,7 @@ function ProfileTab() {
 
       <PhoneLink />
       <GoogleLink />
+      <GmailLink />
 
       <section className={card} data-testid="settings-role">
         <h3 className={h2}>Default primary role</h3>
