@@ -10,6 +10,9 @@ import { Replayer, TickSampler, buildReplay, tradingDateOf, type TickRow } from 
 import type { Candle, Instrument, Timeframe } from '@/lib/types';
 import type { YahooRow } from '@/lib/yahooData';
 import { demoBars, demoRows, lastSessionClose, type OfflineInfo } from '@/lib/offlineDemo';
+import { loadAnchors, saveAnchors, type Anchors } from '@/lib/priceAnchors';
+
+const DEMO_KEY = 'upcircuit_demo_mode';
 
 /** Public SmartAPI API key (build-time). Unset → the browser never opens the socket and the app runs on delayed Yahoo data. */
 const API_KEY = process.env.NEXT_PUBLIC_SMARTAPI_API_KEY;
@@ -51,6 +54,15 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   const offlineRef = useRef<OfflineInfo | null>(null);
   offlineRef.current = offline;
   const demoHist = useRef(new Set<string>());
+  /** presenter's Live ⇄ Demo switch (Navbar pill / OfflineBanner): true = anchored demo data only, no live ingestion */
+  const [demo, setDemoState] = useState(false);
+  const demoRef = useRef(false);
+  const autoRef = useRef(false); // set while no source answers (offline / empty feed) → saved snapshot or demo
+  const failuresRef = useRef(0);
+  const savedAtRef = useRef(0);
+  const cycleRef = useRef<null | (() => Promise<void>)>(null);
+  const anchorsRef = useRef<Anchors | null>(null);
+  const getAnchors = useCallback((): Anchors => (anchorsRef.current ??= loadAnchors()), []);
   const feedRef = useRef<DirectSmartApiStream | null>(null);
   const listingsRef = useRef(new Map<string, Listing>());
   const selRef = useRef(selected);
@@ -61,6 +73,75 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   focusRef.current = focus;
   const seedRef = useRef<string[]>([]);
   seedRef.current = useMemo(() => universe.filter((i) => i.sector && i.sector !== 'Others').map((i) => i.symbol).slice(0, 300), [universe]);
+
+  /** derive the banner state from the three causes (manual switch · no source answering · off-market gaps) — never flip-flops */
+  const syncOffline = useCallback(() => {
+    if (!savedAtRef.current || engine.fallback.size === 0) {
+      const at = engine.fallback.size === 0 ? engine.snapshotAt || engine.lastQuotesAt : 0;
+      if (at) savedAtRef.current = at;
+    }
+    const realN = engine.quotes.size - [...engine.fallback].filter((s) => !s.startsWith('idx:')).length;
+    let next: OfflineInfo | null = null;
+    if (demoRef.current) next = { kind: 'demo', at: 0, reason: 'manual' };
+    else if (autoRef.current) next = realN > 0 && savedAtRef.current ? { kind: 'saved', at: savedAtRef.current, reason: 'offline' } : { kind: 'demo', at: 0, reason: 'offline' };
+    else if (engine.fallback.size > 0 && !isMarketOpen(Date.now())) next = realN > 0 ? { kind: 'saved', at: savedAtRef.current || Date.now(), reason: 'gaps' } : { kind: 'demo', at: 0, reason: 'gaps' };
+    setOffline((p) => (p?.kind === next?.kind && p?.reason === next?.reason && (p?.at ?? 0) === (next?.at ?? 0) ? p : next));
+  }, [engine]);
+
+  /** anchored demo rows for `syms` (+ indices) — cached real price first, late-Nov-2026 baseline otherwise (lib/priceAnchors.ts) */
+  const demoFor = useCallback(
+    (syms: string[], now: number) =>
+      demoRows(
+        uniq(syms).filter((s) => s && !INDEX_IDS.includes(s)).map((symbol) => ({ symbol, sector: engine.master.get(symbol)?.sector ?? '' })),
+        now,
+        true,
+        getAnchors(),
+      ),
+    [engine, getAnchors],
+  );
+
+  /** drop demo candles of symbols that now carry real quotes, so real bars are fetched */
+  const forgetStaleDemoBars = useCallback(() => {
+    const stale = [...demoHist.current].filter((k) => !engine.fallback.has(k.split('|')[0]));
+    if (!stale.length) return;
+    engine.forgetHistory(stale);
+    stale.forEach((k) => demoHist.current.delete(k));
+  }, [engine]);
+
+  const setDemo = useCallback(
+    (on: boolean) => {
+      if (on === demoRef.current) return;
+      const now = Date.now();
+      demoRef.current = on;
+      setDemoState(on);
+      try { sessionStorage.setItem(DEMO_KEY, on ? '1' : '0'); } catch { /* private window */ }
+      if (on) {
+        // remember the real prices on screen first: they become the anchors of the demo data
+        const rows = engine.snapshotRows();
+        if (rows.length) anchorsRef.current = saveAnchors(rows, now, getAnchors());
+        engine.clearHistory();
+        demoHist.current.clear();
+        const want = uniq([selRef.current, ...focusRef.current, ...watchRef.current, ...engine.wantedQuotes(), ...seedRef.current, ...engine.quotes.keys()]);
+        engine.forceFallback(demoFor(want, now), lastSessionClose(now));
+        setState('ok');
+      } else {
+        engine.dropFallback();
+        engine.clearHistory();
+        demoHist.current.clear();
+        autoRef.current = false;
+        failuresRef.current = 0;
+        void cycleRef.current?.();
+      }
+      syncOffline();
+      bump();
+    },
+    [engine, demoFor, getAnchors, syncOffline],
+  );
+  const setDemoRef = useRef(setDemo);
+  setDemoRef.current = setDemo;
+  useEffect(() => {
+    try { if (sessionStorage.getItem(DEMO_KEY) === '1') setDemoRef.current(true); } catch { /* ignore */ }
+  }, []);
 
   const watchKey = watch.join(',');
   const focusKey = focus.join(',');
@@ -95,61 +176,86 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
 
   useEffect(() => {
     let alive = true;
-    let failures = 0;
     let lastSeed = 0;
     let lastSave = 0;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const priority = () => uniq([selRef.current, ...focusRef.current, ...watchRef.current, ...engine.wantedQuotes(), ...INDEX_IDS]);
 
+    /** off-market gap fill: wanted symbols / indices Yahoo did not return get anchored demo data (replaced by the first real batch) */
+    const fillGaps = (syms: string[]) => {
+      const now = Date.now();
+      if (isMarketOpen(now)) return;
+      const miss = syms.filter((s) => !INDEX_IDS.includes(s) && !engine.quotes.has(s));
+      const idxMiss = INDEX_IDS.some((id) => !engine.indices.find((i) => i.id === id)?.loaded);
+      if (!miss.length && !idxMiss) return;
+      engine.ingestFallback(demoFor(miss, now), lastSessionClose(now));
+    };
+
     const cycle = async () => {
       if (!alive) return;
+      if (demoRef.current) {
+        // presenter's Demo switch: no live ingestion at all
+        bump();
+        return void timers.push(setTimeout(cycle, 5000));
+      }
       if (typeof document !== 'undefined' && document.hidden && engine.ready) return void timers.push(setTimeout(cycle, 5000));
-      const ok = await fetchQuotes(priority());
-      if (!alive) return;
+      if (!engine.fallback.size && (engine.snapshotAt || engine.lastQuotesAt)) savedAtRef.current = engine.snapshotAt || engine.lastQuotesAt;
+      const wantNow = priority();
+      const ok = await fetchQuotes(wantNow);
+      if (!alive || demoRef.current) return;
       if (ok) {
-        failures = 0;
+        failuresRef.current = 0;
+        autoRef.current = false;
         setState('ok');
-        if (offlineRef.current) {
-          // back online: drop the demo candles so real ones are fetched, and clear the banner
-          engine.forgetHistory(demoHist.current);
-          demoHist.current.clear();
-          setOffline(null);
-        }
+        fillGaps(wantNow); // weekend / after hours: anything Yahoo left out is filled with anchored demo data
+        forgetStaleDemoBars();
         if (Date.now() - lastSave > 60_000) {
           lastSave = Date.now();
-          saveSnapshot(engine.snapshotRows());
+          const rows = engine.snapshotRows();
+          saveSnapshot(rows);
+          if (rows.length) anchorsRef.current = saveAnchors(rows, lastSave, getAnchors()); // every real quote / close becomes a price anchor
         }
         if (Date.now() - lastSeed > 60_000) {
           lastSeed = Date.now();
-          void fetchQuotes(seedRef.current).then(() => alive && bump());
+          void fetchQuotes(seedRef.current).then(() => {
+            if (!alive || demoRef.current) return;
+            fillGaps(seedRef.current);
+            forgetStaleDemoBars();
+            syncOffline();
+            bump();
+          });
         }
-      } else if (++failures >= 2) {
-        // no market source answered twice in a row → offline mode (never a dead end): saved real snapshot first, labelled demo data otherwise
-        const now = Date.now();
-        const want = uniq([...priority(), ...seedRef.current]).filter((s) => !INDEX_IDS.includes(s)).map((symbol) => ({ symbol, sector: '' }));
-        const had = engine.ready;
-        engine.ingestFallback(demoRows(want, now), lastSessionClose(now));
-        if (!offlineRef.current) {
-          const saved = had && (engine.snapshotAt > 0 || engine.lastQuotesAt > 0) && engine.fallback.size < engine.quotes.size;
-          setOffline(saved ? { kind: 'saved', at: engine.snapshotAt || engine.lastQuotesAt } : { kind: 'demo', at: 0 });
-          engine.resetEmptyHistory();
+      } else {
+        // browser offline → immediately; empty / failed feed → after 1 miss off-market (weekend, evening) or 2 misses while the market is open
+        failuresRef.current++;
+        const offNet = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (offNet || failuresRef.current >= (isMarketOpen(Date.now()) ? 2 : 1)) {
+          const now = Date.now();
+          engine.ingestFallback(demoFor([...wantNow, ...seedRef.current], now), lastSessionClose(now));
+          if (!autoRef.current) {
+            autoRef.current = true;
+            engine.resetEmptyHistory();
+          }
+          setState('ok');
         }
-        setState('ok');
       }
+      syncOffline();
       bump();
       const open = isMarketOpen(Date.now());
-      const wait = !ok ? Math.min(30_000, 3000 * 2 ** Math.min(failures, 3)) : open ? 10_000 : 60_000;
+      const wait = !ok ? Math.min(30_000, 3000 * 2 ** Math.min(failuresRef.current, 3)) : open ? 10_000 : 60_000;
       timers.push(setTimeout(cycle, wait));
     };
+    cycleRef.current = cycle;
     void cycle();
     const onVis = () => !document.hidden && void cycle();
     document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
+      cycleRef.current = null;
       timers.forEach(clearTimeout);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [engine, fetchQuotes]);
+  }, [engine, fetchQuotes, demoFor, getAnchors, syncOffline, forgetStaleDemoBars]);
 
   const loadRef = useRef<null | (() => Promise<void>)>(null);
   // selecting a stock (or editing the focus basket) fetches its bars NOW instead of waiting up to 2.5 s for the next poll
@@ -183,13 +289,15 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
             } catch {
               /* leave empty — retried after the max age */
             }
-            if (!bars.length && offlineRef.current) {
-              // offline: deterministic labelled candles anchored on the price on screen (lib/offlineDemo.ts)
-              const q = engine.quotes.get(symbol);
-              const ix = engine.indices.find((i) => i.id === symbol);
+            const q = engine.quotes.get(symbol);
+            const ix = engine.indices.find((i) => i.id === symbol);
+            const isDemoSym = engine.fallback.has(symbol) || engine.fallback.has(`idx:${symbol}`);
+            if (demoRef.current || isDemoSym) bars = []; // demo quotes never mix with real candles
+            if (!bars.length && (offlineRef.current || isDemoSym || !isMarketOpen(Date.now()))) {
+              // offline / weekend / empty feed: deterministic labelled candles anchored on the price on screen (lib/offlineDemo.ts)
               const ltp = q?.ltp ?? ix?.value ?? 0;
-              bars = demoBars(symbol, tf, ltp, q?.avgVolume || 1_000_000, Date.now());
-              if (bars.length) demoHist.current.add(`${symbol}|${tf}`);
+              if (ltp > 0) bars = demoBars(symbol, tf, ltp, q?.avgVolume || 1_000_000, Date.now());
+              if (bars.length && (offlineRef.current || isDemoSym)) demoHist.current.add(`${symbol}|${tf}`);
             }
             if (alive) engine.ingestBars(symbol, tf, bars);
           }),
@@ -219,6 +327,7 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   useEffect(() => () => { pump.current?.cancel(); if (settle.current) clearTimeout(settle.current); }, []);
   const applyTick = useCallback(
     (m: MarketTick) => {
+      if (demoRef.current) return; // Demo switch: live ticks are ignored
       if (m.isIndex) engine.applyIndexTick(m.symbol, m.lastPrice, m.prevClose);
       else {
         engine.applyTick(toEngineTick(m));
@@ -456,18 +565,20 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   }, [engine]);
 
   const retry = useCallback(() => {
+    if (demoRef.current) return setDemoRef.current(false); // "Back to Live feed"
     setState('loading');
     void fetchQuotes([selRef.current, ...INDEX_IDS]).then((ok) => {
       setState(ok || engine.ready ? 'ok' : 'error');
-      if (ok && offlineRef.current) {
-        engine.forgetHistory(demoHist.current);
-        demoHist.current.clear();
-        setOffline(null);
+      if (ok) {
+        autoRef.current = false;
+        failuresRef.current = 0;
+        forgetStaleDemoBars();
+        syncOffline();
       }
     });
-  }, [engine, fetchQuotes]);
+  }, [engine, fetchQuotes, forgetStaleDemoBars, syncOffline]);
 
   /** newest tick time on the browser socket (0 = none) — a getter so consumers can poll it without re-rendering the page */
   const getLastTickAt = useCallback(() => feedRef.current?.lastTickAt ?? 0, []);
-  return { engine, version, mode, conn, liveReason, state, offline, retry, getLastTickAt };
+  return { engine, version, mode, conn, liveReason, state, offline, retry, getLastTickAt, demo, setDemo };
 }

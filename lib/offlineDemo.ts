@@ -8,12 +8,17 @@
 import { IST_OFFSET, TF_CONFIG } from './market';
 import type { Candle, Instrument, Timeframe } from './types';
 import type { YahooRow } from './yahooData';
+import { hash32, rng } from './offlineDemoRng';
+import { INTRADAY_BAND_PCT, anchorPrice, type Anchors } from './priceAnchors';
 
 export type OfflineKind = 'saved' | 'demo';
+/** why the terminal is on fallback data: no network / feed ('offline'), the presenter's Live/Demo switch ('manual'), or the feed answered but left gaps off-market ('gaps') */
+export type OfflineReason = 'offline' | 'manual' | 'gaps';
 export interface OfflineInfo {
   kind: OfflineKind;
   /** epoch ms of the saved snapshot (kind 'saved'); 0 for demo data */
   at: number;
+  reason?: OfflineReason;
 }
 
 export const DEMO_LABEL = 'Offline Demo Data';
@@ -22,29 +27,11 @@ export const SAVED_DISCLOSURE = 'Offline: showing the last saved real market sna
 
 const MIN = 60_000;
 const DAY = 86_400_000;
-export const DEMO_MAX_MOVE_PCT = 2.5;
-const INDEX_BASE: Record<string, number> = { NIFTY: 24000, SENSEX: 79000, BANKNIFTY: 52000, INDIAVIX: 14 };
+/** demo quotes sit within this % of their anchor (see lib/priceAnchors.ts: cachedRealPrice ?? baselinePrice) */
+export const DEMO_MAX_MOVE_PCT = INTRADAY_BAND_PCT;
+const INDEX_IDS = ['NIFTY', 'SENSEX', 'BANKNIFTY', 'INDIAVIX'];
 
-/** FNV-1a string hash → uint32 */
-export function hash32(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-/** mulberry32 */
-export function rng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let x = s;
-    x = Math.imul(x ^ (x >>> 15), x | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { hash32, rng };
 const tick = (p: number) => Math.max(0.05, Math.round(p / 0.05) * 0.05);
 
 const istParts = (ms: number) => {
@@ -70,26 +57,28 @@ export function lastSessionClose(now: number): number {
   return now;
 }
 
-/** Deterministic quote rows for `instruments` (+ the four index ids when `withIndices`). */
-export function demoRows(instruments: Pick<Instrument, 'symbol' | 'sector'>[], now: number, withIndices = true): YahooRow[] {
+/** Deterministic quote rows for `instruments` (+ the four index ids when `withIndices`), every price anchored on `cachedRealPrice ?? baselinePrice`. */
+export function demoRows(instruments: Pick<Instrument, 'symbol' | 'sector'>[], now: number, withIndices = true, anchors?: Anchors): YahooRow[] {
   const at = lastSessionClose(now);
   const rows: YahooRow[] = [];
   if (withIndices) {
-    for (const [id, base] of Object.entries(INDEX_BASE)) {
+    for (const id of INDEX_IDS) {
       const r = rng(hash32(id));
-      const pct = (r() - 0.5) * 1.6;
-      const prev = id === 'INDIAVIX' ? base : Math.round(base * (0.985 + r() * 0.03) * 100) / 100;
-      rows.push({ symbol: id, ltp: Math.round(prev * (1 + pct / 100) * 100) / 100, prevClose: prev, isIndex: true });
+      const prev = anchorPrice(id, anchors);
+      const pct = (r() - 0.5) * 1.2; // ±0.6 %
+      rows.push({ symbol: id, ltp: Math.round(prev * (1 + pct / 100) * 100) / 100, prevClose: Math.round(prev * 100) / 100, isIndex: true });
     }
   }
   for (const ins of instruments) {
     const r = rng(hash32(ins.symbol));
-    const price = tick(40 * Math.exp(r() * Math.log(150))); // 40 … 6 000
-    const pct = Math.max(-DEMO_MAX_MOVE_PCT, Math.min(DEMO_MAX_MOVE_PCT, (r() - 0.5) * 5));
-    const prev = tick(price / (1 + pct / 100));
-    const open = tick(prev * (1 + (r() - 0.5) * 0.008));
-    const hi = tick(Math.max(price, open, prev) * (1 + r() * 0.003));
-    const lo = tick(Math.min(price, open, prev) * (1 - r() * 0.003));
+    const anchor = anchorPrice(ins.symbol, anchors, ins.sector);
+    const sign = r() < 0.5 ? -1 : 1;
+    const pct = sign * (0.3 + r() * (INTRADAY_BAND_PCT - 0.3));     // 0.3 … 1.8 % either way: the day's move around the anchor
+    const prev = tick(anchor);
+    const price = tick(anchor * (1 + pct / 100));
+    const open = tick(prev * (1 + (r() - 0.5) * 0.006));
+    const hi = tick(Math.max(price, open, prev) * (1 + r() * 0.002));
+    const lo = tick(Math.min(price, open, prev) * (1 - r() * 0.002));
     const avgVolume = Math.round(2e5 * Math.exp(r() * Math.log(60)));
     const sharesCr = Math.round((5 + r() * 800) * 10) / 10;
     rows.push({ symbol: ins.symbol, ltp: price, prevClose: prev, open, high: hi, low: lo, volume: Math.round(avgVolume * (0.55 + r() * 0.9)), avgVolume, sharesCr, mcapCr: Math.round(price * sharesCr), dividendYield: Math.round(r() * 300) / 100, marketTime: at });
@@ -98,9 +87,11 @@ export function demoRows(instruments: Pick<Instrument, 'symbol' | 'sector'>[], n
 }
 
 /** One quote row for a single symbol (used for symbols a saved snapshot does not contain). */
-export const demoRowFor = (symbol: string, now: number): YahooRow => demoRows([{ symbol, sector: 'Others' }], now, false)[0];
+export const demoRowFor = (symbol: string, now: number, anchors?: Anchors, sector = ''): YahooRow => demoRows([{ symbol, sector }], now, false, anchors)[0];
 
 const VOL: Record<string, number> = { intraday: 0.0006, daily: 0.011, weekly: 0.026, monthly: 0.058 };
+/** how far (±%) a candle's close may stray from the price on screen, by bar kind: intraday ±1.8 %, longer ranges wider but never wild */
+export const BAR_BAND_PCT: Record<string, number> = { intraday: INTRADAY_BAND_PCT, daily: 12, weekly: 22, monthly: 40 };
 
 /** Ascending bar start times (epoch ms) ending with the last completed session / period. */
 function barTimes(tf: Timeframe, now: number, n: number): number[] {
@@ -140,7 +131,11 @@ export function demoBars(symbol: string, tf: Timeframe, ltp: number, avgVolume: 
   const vol = VOL[cfg.kind] * (cfg.kind === 'intraday' ? Math.sqrt(cfg.sec / 60) : 1);
   const closes = new Array<number>(times.length);
   closes[times.length - 1] = ltp;
-  for (let i = times.length - 1; i > 0; i--) closes[i - 1] = Math.max(0.05, closes[i] / (1 + (r() + r() + r() - 1.5) * vol * 1.6));
+  const band = BAR_BAND_PCT[cfg.kind] / 100, lo = ltp * (1 - band), hi = ltp * (1 + band);
+  for (let i = times.length - 1; i > 0; i--) {
+    const step = closes[i] / (1 + (r() + r() + r() - 1.5) * vol * 1.6);
+    closes[i - 1] = Math.min(hi, Math.max(lo, step + (ltp - step) * 0.015)); // gentle pull back to the anchor + hard clamp
+  }
   const perBar = cfg.kind === 'intraday' ? (avgVolume / (375 / (cfg.sec / 60))) : cfg.kind === 'daily' ? avgVolume : cfg.kind === 'weekly' ? avgVolume * 5 : avgVolume * 21;
   return times.map((t, i) => {
     const c = closes[i];
@@ -159,6 +154,11 @@ export function demoBars(symbol: string, tf: Timeframe, ltp: number, avgVolume: 
 
 /** One-line status for the banner / status pill. */
 export function offlineText(o: OfflineInfo, tz = 'Asia/Kolkata'): string {
+  if (o.reason === 'manual') return 'Anchored demo data (presenter switch): prices are simulated around the last real quote or a late-Nov-2026 baseline, within about ±2%. Not market prices — switch to Live for the real feed.';
+  if (o.reason === 'gaps') {
+    if (o.kind === 'demo') return 'Market closed and the live feed returned nothing: showing anchored demo data (simulated around a baseline price, not market prices).';
+    return 'Market closed: real closing prices where the feed answered; symbols and charts it did not return use anchored, labelled demo data.';
+  }
   if (o.kind === 'demo') return DEMO_DISCLOSURE;
   const when = new Date(o.at).toLocaleString('en-IN', { timeZone: tz, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
   return `Offline: showing the last saved real snapshot from ${when} IST. Stocks and charts it does not contain use labelled demo data.`;

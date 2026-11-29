@@ -216,3 +216,11 @@ Rules: demo data never raises a circuit alert, is never e-mailed / pushed / logg
 **Tests.** `npm test` now also runs `tests/week12.test.ts` (offline data determinism / bounds, engine fallback ingestion, provenance labels, boundaries, the signed-in Surveillance Desk rendering offline, wiring).
 
 **Limitation.** Demo prices are simulated and say so everywhere they appear; they are not a recording of any real session. To show *real* data offline, load the terminal once online (it saves a snapshot after the first fetch) or use the Market DVR on a recorded session.
+
+## Week 12 · Part 2 — auto-fallback, Live/Demo switch, price-anchored demo data
+
+- **Off-market auto-fallback (even when online):** `useMarket` falls back to `[Saved Snapshot]` (if cached) or `[Offline Demo Data]` when the browser is offline, or when the live/Yahoo feed returns empty/failed data (1 miss outside 09:15–15:30 IST, 2 misses while open). Symbols Yahoo leaves out off-market are gap-filled with anchored demo data and replaced by the first real batch.
+- **Live / Demo pill** (Navbar + offline banner, `data-testid=mode-switch`): one click between the live feed and *Anchored Demo Data*; Demo ignores live ticks, "Back to Live feed" restores them.
+- **Price anchors:** every real quote/close is cached in `localStorage` key `upcircuit_price_anchors_v1`. All synthetic generators (`lib/offlineDemo.ts`, Market DVR synthetic session in `lib/sessionReplay.ts`, Burst Sandbox in `lib/surveillanceReplay.ts`) use `cachedRealPrice ?? baselinePrice` (`lib/priceAnchors.ts`) and keep intraday bars/ticks within ±1.8% of it (tests assert ±2%). Baselines (late Nov 2026: RELIANCE 1361, TCS 4150, INFY 1880, HDFCBANK 1740, ICICIBANK 1290, BHARTIARTL 1580, SBIN 825, ITC 475, LT 3590, HINDUNILVR 2480) are illustrative seeds, not quotes; other symbols get seeded sector-band prices. Exception: INFY in the Burst Sandbox deliberately climbs to its upper circuit.
+- **Signed-out `/settings`** renders a read-only guest preferences view instead of redirecting.
+- Verify: `npx tsc --noEmit && npm test && npm run build && npm run e2e:offline`.

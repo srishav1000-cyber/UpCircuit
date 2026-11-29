@@ -9,6 +9,7 @@ import { testChime } from '@/lib/audioAlerts';
 import { AnalysisActions } from './AnalysisActions';
 import { IndexCard } from './IndexCard';
 import { SearchBox } from './SearchBox';
+import { ModeSwitch } from './ModeSwitch';
 import { ThemeToggle } from './ThemeToggle';
 import { ProfilePopover } from './ProfilePopover';
 import { ROLES, canUse, planFor, planOf } from '@/lib/auth';
@@ -17,6 +18,8 @@ import { useAuth } from '@/hooks/useAuth';
 export type View = 'home' | 'terminal' | 'compliance';
 
 interface Props {
+  /** Live / Demo presenter switch */
+  dataMode?: { demo: boolean; onChange: (demo: boolean) => void };
   view: View;
   onView: (v: View) => void;
   persona: Persona;
@@ -348,7 +351,7 @@ function AvatarMenu({ mode, conn, liveReason, onPlans }: { mode: FeedMode; conn:
 }
 
 
-export function Navbar({ view, onView, persona, onPersona, onPlans, audioOn = true, onToggleAudio, circuitCount = 0, onOpenCircuitLog, demo, indices, instruments, onSelect, onOpenIndex, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, searchRef, mode, liveReason, conn, onOpenWatchlist, priceOf, onOpenImport, onAsk, showCompliance = false, onPalette }: Props) {
+export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, audioOn = true, onToggleAudio, circuitCount = 0, onOpenCircuitLog, demo, indices, instruments, onSelect, onOpenIndex, symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, searchRef, mode, liveReason, conn, onOpenWatchlist, priceOf, onOpenImport, onAsk, showCompliance = false, onPalette }: Props) {
   /** the "/" shortcut as a menu item: focus whichever search box is on screen (there is one per breakpoint row) */
   const switchSymbol = () => {
     const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-testid="search-input"]'));
@@ -382,6 +385,7 @@ export function Navbar({ view, onView, persona, onPersona, onPlans, audioOn = tr
         </div>
         <div className="flex-1 md:hidden" />
 
+        {dataMode && <ModeSwitch demo={dataMode.demo} onChange={dataMode.onChange} className="hidden sm:inline-flex" />}
         <PersonaDropdown persona={persona} onPersona={onPersona} className="hidden sm:block" />
         <UploadButton onClick={onOpenImport} className="hidden md:flex" />
         <AskButton onClick={onAsk} />
@@ -403,6 +407,7 @@ export function Navbar({ view, onView, persona, onPersona, onPlans, audioOn = tr
         <div className="min-w-0 flex-1">
           <SearchBox instruments={instruments} onSelect={onSelect} inputRef={searchRef} priceOf={priceOf} />
         </div>
+        {dataMode && <ModeSwitch demo={dataMode.demo} onChange={dataMode.onChange} className="sm:hidden" />}
         <PersonaDropdown persona={persona} onPersona={onPersona} className="sm:hidden" testId="persona-dropdown-mobile" compact />
         <ActionsMenu {...actionProps} />
         <UploadButton onClick={onOpenImport} />

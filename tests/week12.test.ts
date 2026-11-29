@@ -14,6 +14,9 @@ import { OfflineBanner } from '../components/OfflineBanner';
 import { DataBadge } from '../components/DataBadge';
 import { WidgetBoundary } from '../components/WidgetBoundary';
 import { SurveillanceWorkspace } from '../components/dashboards/SurveillanceWorkspace';
+import { ANCHOR_KEY, ANCHOR_CLAMP_PCT, BASELINE, INTRADAY_BAND_PCT, anchorPrice, baselinePrice, clampToAnchor, mergeAnchors, parseAnchors } from '../lib/priceAnchors';
+import { buildReplay } from '../lib/surveillanceReplay';
+import { syntheticBars } from '../lib/sessionReplay';
 import { loadSnapshot } from '../lib/snapshotCache';
 
 const read = (f: string) => readFileSync(f, 'utf8');
@@ -38,6 +41,7 @@ test('demoRows: deterministic, bounded, valid for the whole seed universe; no ci
     if (r.isIndex) continue;
     const pct = (r.ltp / r.prevClose - 1) * 100;
     assert.ok(Math.abs(pct) <= DEMO_MAX_MOVE_PCT + 0.6, `${r.symbol} ${pct}`); // + tick rounding on cheap names
+    assert.ok(Math.abs(r.ltp / baselinePrice(r.symbol, (SEED_INSTRUMENTS.find((i) => i.symbol === r.symbol)?.sector) ?? '') - 1) * 100 <= 2.05, `${r.symbol} within ±2% of its baseline`);
     assert.ok(r.high! >= Math.max(r.ltp, r.prevClose) - 0.05 && r.low! <= Math.min(r.ltp, r.prevClose) + 0.05, r.symbol);
     assert.equal(r.marketTime, FRI_CLOSE);
   }
@@ -134,7 +138,7 @@ test('wiring: banner + context + boundaries + 1600px header breakpoint + hook fa
   assert.match(page, /<OfflineBanner info=\{offline\}/); assert.match(page, /<OfflineProvider value=\{offline\}>/);
   for (const n of ['Day Trader dashboard', 'Retail dashboard', 'Institutional dashboard', 'Executive dashboard', 'Compliance & Surveillance desk', 'Discovery Hub', 'Price chart', 'Stock overview']) assert.match(page, new RegExp(`<WidgetBoundary name="${n.replace(/[&]/g, '\\&')}"`), n);
   const hook = read('hooks/useMarket.ts');
-  assert.match(hook, /ingestFallback\(demoRows/); assert.match(hook, /demoBars\(/); assert.match(hook, /forgetHistory\(demoHist/);
+  assert.match(hook, /ingestFallback\(demoFor/); assert.match(hook, /demoBars\(/); assert.match(hook, /forgetHistory\(stale\)/);
   assert.match(read('components/PriceChart.tsx'), /Offline Demo candles/);
   const nav = read('components/Navbar.tsx'); assert.match(nav, /min-\[1600px\]:flex/); assert.doesNotMatch(nav, /min-\[1400px\]/);
   const pkg = JSON.parse(read('package.json')); assert.match(pkg.scripts.test, /tests\/week12\.test\.ts/); assert.equal(pkg.scripts['test:week12'], 'tsx --test tests/week12.test.ts'); assert.equal(pkg.scripts['e2e:offline'], 'node scripts/e2e-offline.cjs');
@@ -158,4 +162,81 @@ test('Market DVR + sandbox chip: provenance chip follows the loaded session; off
   assert.match(player, /if \(offline && canSynth && !synth\) setSynth\(true\)/);
   assert.match(sb, /replayProv === 'synthetic' \? 'Synthetic demo session'/); assert.match(sb, /onProvenance=\{setReplayProv\}/);
   assert.doesNotMatch(sb, /: 'Recorded session'\}<\/span>/, 'no unconditional "Recorded session" chip');
+});
+
+/* ───────────── Week 12 Part 2: price anchors + weekend / empty-feed auto-fallback + Live/Demo switch ───────────── */
+const within = (x: number, anchor: number, pct: number) => Math.abs(x / anchor - 1) * 100 <= pct + 1e-9;
+
+test('price anchors: baseline map, cachedRealPrice ?? baseline, merge / parse / clamp ±2 %', () => {
+  assert.equal(ANCHOR_KEY, 'upcircuit_price_anchors_v1');
+  const want: Record<string, number> = { RELIANCE: 1361, TCS: 4150, INFY: 1880, HDFCBANK: 1740, ICICIBANK: 1290, BHARTIARTL: 1580, SBIN: 825, ITC: 475, LT: 3590, HINDUNILVR: 2480 };
+  for (const [k, v] of Object.entries(want)) assert.equal(BASELINE[k], v, k);
+  assert.equal(baselinePrice('RELIANCE'), 1361);
+  assert.equal(baselinePrice('SOMEUNKNOWN', 'Banks'), baselinePrice('SOMEUNKNOWN', 'Banks'), 'seeded: deterministic');
+  const a = mergeAnchors({}, [{ symbol: 'RELIANCE', ltp: 1164.9 }, { symbol: 'BAD', ltp: NaN }, { symbol: 'NEG', ltp: -3 }], 5);
+  assert.deepEqual(a, { RELIANCE: { p: 1164.9, t: 5 } });
+  assert.equal(anchorPrice('RELIANCE', a), 1164.9); assert.equal(anchorPrice('TCS', a), 4150); assert.equal(anchorPrice('TCS', undefined), 4150);
+  assert.deepEqual(parseAnchors(JSON.stringify(a)), a); assert.deepEqual(parseAnchors('not json'), {}); assert.deepEqual(parseAnchors(null), {});
+  assert.equal(ANCHOR_CLAMP_PCT, 2);
+  assert.equal(clampToAnchor(2000, 1000), 1020); assert.equal(clampToAnchor(500, 1000), 980); assert.equal(clampToAnchor(1005, 1000), 1005);
+});
+
+test('every synthetic generator stays within ±2 % of cachedRealPrice ?? baseline (demo rows, demo bars, Market DVR synthetic session)', () => {
+  const anchors = { RELIANCE: { p: 1164.9, t: 1 }, HDFCBANK: { p: 819.45, t: 1 } };
+  const rows = demoRows([{ symbol: 'RELIANCE', sector: '' }, { symbol: 'HDFCBANK', sector: '' }, { symbol: 'TCS', sector: '' }], SAT, true, anchors);
+  const by = (s: string) => rows.find((r) => r.symbol === s)!;
+  assert.ok(within(by('RELIANCE').ltp, 1164.9, 2) && within(by('HDFCBANK').ltp, 819.45, 2), 'cached real price wins');
+  assert.ok(within(by('TCS').ltp, 4150, 2), 'no cache → baseline');
+  assert.ok(within(by('RELIANCE').prevClose, 1164.9, 0.01));
+  for (const s of ['RELIANCE', 'TCS', 'INFY', 'SBIN', 'ITC']) {
+    const anchor = anchorPrice(s, undefined);
+    const syn = syntheticBars(s, '2026-11-27');
+    assert.equal(syn.length, 375);
+    for (const b of syn) for (const x of [b.open, b.high, b.low, b.close]) assert.ok(within(x, anchor, INTRADAY_BAND_PCT), `${s} DVR ${x}`);
+    const ltp = by('RELIANCE').ltp;
+    for (const b of demoBars(s, '1m', ltp, 1e6, SAT)) assert.ok(within(b.close, ltp, INTRADAY_BAND_PCT + 0.01), `${s} 1m bar`);
+  }
+  assert.ok(syntheticBars('RELIANCE', '2026-11-27', 1164.9).every((b) => within(b.close, 1164.9, INTRADAY_BAND_PCT)), 'explicit anchor honoured');
+  const sc = buildReplay(11, { RELIANCE: { p: 1200, t: 1 } });
+  assert.equal(sc.frames.find((f) => f.symbol === 'RELIANCE')!.prevClose, 1200);
+  assert.equal(sc.frames.find((f) => f.symbol === 'TCS')!.prevClose, 4150);
+  for (const f of sc.frames.filter((f) => f.symbol !== 'INFY')) assert.ok(within(f.ltp, f.prevClose, 2), `${f.symbol} sandbox ${f.ltp}`); // INFY deliberately runs to its upper circuit
+});
+
+test('weekend / empty-feed auto-fallback: an engine that got nothing from Yahoo is filled with anchored demo data and clears when real data arrives', () => {
+  assert.equal(isMarketOpen(SAT), false);
+  const e = new MarketEngine(SEED_INSTRUMENTS);
+  assert.equal(e.ready, false);
+  const want = SEED_INSTRUMENTS.slice(0, 30).map((i) => ({ symbol: i.symbol, sector: i.sector ?? '' }));
+  assert.ok(e.ingestFallback(demoRows(want, SAT, true, undefined), lastSessionClose(SAT)));
+  assert.equal(e.ready, true);
+  assert.ok(want.every((w) => e.quotes.has(w.symbol) && e.fallback.has(w.symbol)));
+  assert.equal(e.snapshotRows().filter((r) => !r.isIndex).length, 0, 'demo quotes are never persisted as a snapshot / anchor');
+  // presenter switch: forceFallback REPLACES real quotes, dropFallback removes every demo quote again
+  e.ingestRows([{ symbol: 'RELIANCE', ltp: 1164.9, prevClose: 1160, volume: 1, avgVolume: 1 } as never]);
+  assert.equal(e.fallback.has('RELIANCE'), false);
+  e.forceFallback(demoRows([{ symbol: 'RELIANCE', sector: '' }], SAT, true, { RELIANCE: { p: 1164.9, t: 1 } }), lastSessionClose(SAT));
+  assert.ok(e.fallback.has('RELIANCE') && within(e.quotes.get('RELIANCE')!.ltp, 1164.9, 2));
+  e.dropFallback();
+  assert.equal(e.fallback.size, 0); assert.equal(e.quotes.has('RELIANCE'), false);
+  // wiring: threshold is 1 miss off-market / 2 while open / immediate when the browser is offline; gap-fill + Live/Demo switch + anchors persistence
+  const hook = read('hooks/useMarket.ts');
+  assert.match(hook, /navigator\.onLine === false/); assert.match(hook, /isMarketOpen\(Date\.now\(\)\) \? 2 : 1/);
+  assert.match(hook, /fillGaps\(/); assert.match(hook, /saveAnchors\(/); assert.match(hook, /forceFallback\(/); assert.match(hook, /demo, setDemo/);
+  assert.match(hook, /reason: 'gaps'/); assert.match(hook, /reason: 'manual'/);
+  assert.match(read('lib/offlineDemo.ts'), /anchorPrice\(/);
+});
+
+test('Live / Demo switch: pill in Navbar + banner, "an NSE session" wording, guest /settings view, reason-aware banner copy', () => {
+  assert.match(read('components/Navbar.tsx'), /<ModeSwitch demo=\{dataMode\.demo\}/);
+  const pill = renderToStaticMarkup(createElement((require('../components/ModeSwitch') as typeof import('../components/ModeSwitch')).ModeSwitch, { demo: false, onChange: () => {} }));
+  assert.match(pill, /data-testid="mode-switch"/); assert.match(pill, /data-mode="live"/); assert.match(pill, />Live</); assert.match(pill, />Demo</);
+  const manual = renderToStaticMarkup(createElement(OfflineBanner, { info: { kind: 'demo', at: 0, reason: 'manual' }, onRetry: () => {}, onDemo: () => {} }));
+  assert.match(manual, /Anchored Demo Data/); assert.match(manual, /Back to Live feed/); assert.match(manual, /data-mode="demo"/);
+  assert.match(offlineText({ kind: 'saved', at: SAT, reason: 'gaps' }), /Market closed/);
+  assert.match(offlineText({ kind: 'demo', at: 0, reason: 'gaps' }), /anchored demo data/i);
+  const player = read('components/dashboards/SessionReplayPlayer.tsx');
+  assert.match(player, /an NSE session/); assert.doesNotMatch(player, /one recorded NSE session/);
+  const st = read('app/settings/page.tsx');
+  assert.match(st, /GuestSettings/); assert.doesNotMatch(st, /window\.location\.assign/);
 });

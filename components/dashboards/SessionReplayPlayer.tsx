@@ -2,6 +2,7 @@
 // Post-market Historical Session Replay ("Market DVR"): replays ONE recorded NSE session (09:15–15:30 IST) from precomputed frames fetched
 // from GET /api/market/session-replay. Read-only: this component owns its own state (clock, speed, loaded session) and never touches the live
 // engine, live quotes or any database; the only network call is the GET below.
+import { loadAnchors } from '@/lib/priceAnchors';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useOffline } from '../OfflineContext';
 import { Play, Pause, RotateCcw, Film } from 'lucide-react';
@@ -44,7 +45,7 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
     (async () => {
       try {
         const token = await getToken?.().catch(() => null);
-        const qs = new URLSearchParams({ symbol: sym, date, ...(band ? { band: String(band) } : {}), ...(synth ? { synthetic: '1' } : {}) });
+        const qs = new URLSearchParams({ symbol: sym, date, ...(band ? { band: String(band) } : {}), ...(synth ? { synthetic: '1' } : {}), ...(loadAnchors()[sym]?.p ? { anchor: String(loadAnchors()[sym].p) } : {}) });
         const r = await fetch(`/api/market/session-replay?${qs}`, { cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(20_000) });
         const j = await r.json().catch(() => null);
         if (dead) return;
@@ -100,7 +101,7 @@ export function SessionReplayPlayer({ symbol = 'RELIANCE', className = '', onPro
   return (
     <div className={`p-3 text-[12px] ${className}`} data-testid="replay-player">
       <p data-testid="replay-disclosure" className="mb-2 text-[11px] text-muted">
-        <Film size={11} className="mr-1 inline" aria-hidden />Historical session replay: one recorded NSE session, 09:15–15:30 IST ({SESSION_MINUTES} one-minute bars). Read-only — it never changes live quotes, the surveillance engine or any stored data. Speeds are multiples of real time (1× = a full day takes 6 h 15 min); a minute appears once it has closed.
+        <Film size={11} className="mr-1 inline" aria-hidden />Historical session replay: an NSE session, 09:15–15:30 IST ({SESSION_MINUTES} one-minute bars). Read-only — it never changes live quotes, the surveillance engine or any stored data. Speeds are multiples of real time (1× = a full day takes 6 h 15 min); a minute appears once it has closed.
       </p>
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); const s = draft.trim().toUpperCase(); if (/^[A-Z0-9&._-]{1,24}$/.test(s)) { setSynth(false); setSym(s); } }}>
         <label className="text-[11px] text-muted">Symbol <input data-testid="replay-symbol" list="replay-syms" value={draft} onChange={(e) => setDraft(e.target.value.toUpperCase())} className={`${field} ml-1 w-28`} /></label>

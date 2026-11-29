@@ -168,7 +168,7 @@ function Terminal() {
   const alertSymbols = useMemo(() => priceAlerts.alerts.filter((a) => !a.triggeredAt).map((a) => a.symbol), [priceAlerts.alerts]);
   const focusCandidates = useMemo(() => [...new Set([...allWatched, ...rawHoldings.map((h) => h.symbol)])], [allWatched, rawHoldings]);
   const watch = useMemo(() => [...allWatched, ...rawHoldings.map((h) => h.symbol), ...alertSymbols], [allWatched, rawHoldings, alertSymbols]);
-  const { engine, version, mode, conn, liveReason, state: dataState, offline, retry: retryData, getLastTickAt } = useMarket(instruments, symbol, watch, focus);
+  const { engine, version, mode, conn, liveReason, state: dataState, offline, retry: retryData, getLastTickAt, demo: dataDemo, setDemo: setDataDemo } = useMarket(instruments, symbol, watch, focus);
 
   useNotifySync();
   const { cloud, userId: cloudUser } = useCloud();
@@ -401,8 +401,9 @@ function Terminal() {
     <div className={`flex min-h-screen flex-col bg-bg ${view === 'terminal' ? 'lg:h-screen' : ''}`}>
       <div className="sticky top-0 z-50 shrink-0">
         <CircuitBanner alerts={engine.alerts} onSelect={openStock} />
-        <OfflineBanner info={offline} onRetry={retryData} />
+        <OfflineBanner info={offline} onRetry={retryData} onDemo={setDataDemo} />
         <Navbar
+          dataMode={{ demo: dataDemo, onChange: setDataDemo }}
           view={view}
           onView={setView}
           showCompliance

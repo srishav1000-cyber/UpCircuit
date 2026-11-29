@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
     if (a.ok) ticks = await symbolDayTicks(symbol, date);
   }
   const body = await yahoo1m(symbol);
-  const res = assembleReplay({ symbol, date, ticks, yahooBody: body, band, allowSynthetic: q.get('synthetic') === '1' });
+  const res = assembleReplay({ symbol, date, ticks, yahooBody: body, band, allowSynthetic: q.get('synthetic') === '1', anchor: Number(q.get('anchor')) > 0 ? Number(q.get('anchor')) : null });
   if (!res.ok) return json({ ok: false, error: body ? 'no session for that date' : 'upstream unavailable', availableDates: res.availableDates, notes: res.notes, canUseSynthetic: true }, body ? 404 : 502);
   const s: ReplaySession = res.session;
   return json({ ok: true, session: s });

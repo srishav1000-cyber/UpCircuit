@@ -55,6 +55,7 @@ interface Props {
 export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live = false, subscribeTicks }: Props) {
   const offline = useOffline();
   const offKind = offline?.kind ?? '';
+  const manualDemo = offline?.reason === 'manual';
   const [demoBarsOn, setDemoBarsOn] = useState(false);
   const [dataState, setDataState] = useState<'loading' | 'ok' | 'empty'>('loading');
   const [reload, setReload] = useState(0);
@@ -212,13 +213,13 @@ export function PriceChart({ symbol, ltp, volume, tf, onTf, className = '', live
       let hist: Candle[] = [];
       try {
         // REAL Yahoo Finance bars — nothing is generated locally
-        const r = await fetch(`/api/bars/${encodeURIComponent(index ? index.id : symbol)}?tf=${tf}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-        if (r.ok) hist = sanitizeBars(((await r.json()) as { bars?: Candle[] }).bars ?? []); // ordered + unique + finite, or Lightweight Charts throws
+        const r = manualDemo ? null : await fetch(`/api/bars/${encodeURIComponent(index ? index.id : symbol)}?tf=${tf}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (r?.ok) hist = sanitizeBars(((await r.json()) as { bars?: Candle[] }).bars ?? []); // ordered + unique + finite, or Lightweight Charts throws
       } catch {
         /* leave empty */
       }
       // offline (no bars from the server): deterministic labelled candles anchored on the price on screen — never silent
-      const demo = hist.length === 0 && !!offKind && ltp > 0;
+      const demo = hist.length === 0 && ltp > 0 && (!!offKind || !isMarketOpen(Date.now()));
       if (demo) hist = demoBars(symbol, tf, ltp, volume > 0 ? volume : 1_000_000, Date.now());
       setDemoBarsOn(demo);
       if (cancelled || !candleRef.current) return;

@@ -27,9 +27,8 @@ const BAD = /Something went wrong|Application error|Market data is temporarily u
   // routes that need no sign-in
   for (const p of ['/login', '/status', '/privacy', '/terms', '/disclaimer', '/data-licence', '/reset-password', '/settings', '/no-such-route']) {
     await page.goto(BASE + p, { waitUntil: 'domcontentloaded' }).catch(() => {}); await settle(2500); await page.waitForLoadState('domcontentloaded').catch(() => {});
-    if (p === '/settings') await page.waitForURL(/login/, { timeout: 8000 }).catch(() => {});
     const body = await page.evaluate(() => document.body.innerText);
-    if (p === '/settings') console.log('   settings url:', page.url(), '| text:', body.slice(0, 80).replace(/\n/g, ' '));
+    if (p === '/settings') log(/\/settings/.test(page.url()) && /read-only/i.test(body) && /Sign in to edit/i.test(body), 'signed-out /settings is a read-only guest view (no redirect)', page.url());
     log(p === '/no-such-route' ? /not found|404/i.test(body) : !BAD.test(body) && body.length > 40, `route ${p}`);
   }
   // sign up a local demo account
@@ -92,6 +91,21 @@ const BAD = /Something went wrong|Application error|Market data is temporarily u
   await page.getByText(/Synthetic Burst Demo/).first().click().catch(() => {}); await settle(800);
   const run = page.getByRole('button', { name: /Simulate Live Market Burst/ }).first();
   if (await run.count()) { await run.click().catch(() => {}); await page.clock.runFor(8000); await check('burst sandbox running'); await shot('burst'); }
+  // Live / Demo presenter switch + empty-feed auto-fallback (the app is online to localhost, but the feed returns nothing)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('[data-testid=nav-terminal]').first().click().catch(() => {}); await settle(2000);
+  const body0 = await page.evaluate(() => document.body.innerText);
+  log(/\b1,3[3-8]\d\.\d{2}\b|\b13[3-8]\d\.\d{2}\b/.test(body0), 'RELIANCE demo price anchored within ±2% of the 1361 baseline (cold cache)');
+  log((await page.locator('[data-testid=mode-switch]').count()) >= 1, 'Live / Demo pill is present');
+  await page.locator('[data-testid=mode-demo]').first().click().catch(() => {}); await settle(2500);
+  log((await page.locator('[data-testid=offline-banner]').innerText().catch(() => '')).includes('Anchored Demo Data'), 'Demo switch shows the [Anchored Demo Data] banner');
+  await check('after Demo switch');
+  await page.route((u) => /\/api\/quotes/.test(u.pathname), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"rows":[]}' }));
+  await page.route((u) => /\/api\/bars\//.test(u.pathname), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"bars":[]}' }));
+  await page.locator('[data-testid=mode-live]').first().click().catch(() => {}); await settle(6000);
+  log((await page.locator('[data-testid=offline-banner]').count()) === 1, 'online but empty feed on a weekend → auto-fallback banner');
+  await check('empty-feed fallback populated');
+  await page.unroute((u) => /\/api\/(quotes|bars)/.test(u.pathname)).catch(() => {});
   // mobile: no horizontal overflow
   await page.setViewportSize({ width: 390, height: 844 }); await settle(800);
   for (const v of ['home', 'terminal', 'compliance']) {

@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { FlaskConical, Play, Pause, RotateCcw } from 'lucide-react';
 import { OrderImbalanceGauge } from './OrderImbalanceGauge';
-import { ReplayRunner, REPLAY_DISCLOSURE, REPLAY_PHASES, REPLAY_MINUTES, SIM_RULES, type ReplayReading, type SimAlert } from '@/lib/surveillanceReplay';
+import { loadAnchors } from '@/lib/priceAnchors';
+import { buildReplay, ReplayRunner, REPLAY_DISCLOSURE, REPLAY_PHASES, REPLAY_MINUTES, SIM_RULES, type ReplayReading, type SimAlert } from '@/lib/surveillanceReplay';
 import { flagTag, type DepthFlag } from '@/lib/heuristicFlags';
 import { sandboxReduce, sandboxButtonLabel } from '@/lib/sandboxState';
 import { playChime } from '@/lib/audioAlerts';
@@ -22,7 +23,7 @@ export function RuleSandbox({ className = '', symbol = 'RELIANCE' }: { className
   const [mode, setMode] = useState<SandboxMode>('synthetic');
   const [replayProv, setReplayProv] = useState<'recorded' | 'synthetic' | null>(null);
   const run = useRef<ReplayRunner | null>(null);
-  if (!run.current) run.current = new ReplayRunner();
+  if (!run.current) run.current = new ReplayRunner(buildReplay(11, loadAnchors()));
   const [, bump] = useState(0);
   const [phase, dispatch] = useReducer(sandboxReduce, 'idle');
   const playing = phase === 'playing';

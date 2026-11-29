@@ -349,6 +349,27 @@ export class MarketEngine {
     if (any && !this.snapshotAt) this.snapshotAt = t;
     return any;
   }
+  /** Presenter's Demo switch: REPLACE the quotes of `rows` with anchored demo rows (flagged as fallback, never saved). */
+  forceFallback(rows: YahooRow[], t: number) {
+    for (const r of rows) if (!r.isIndex) this.quotes.delete(r.symbol);
+    for (const r of rows) if (r.isIndex) this.fallback.delete(`idx:${r.symbol}`);
+    this.indices.forEach((ix) => { if (this.fallback.has(`idx:${ix.id}`) || rows.some((r) => r.isIndex && r.symbol === ix.id)) ix.loaded = false; });
+    return this.ingestFallback(rows, t);
+  }
+  /** Back to Live: forget every demo quote / index so the next real batch repopulates them. */
+  dropFallback() {
+    for (const s of [...this.fallback]) {
+      if (s.startsWith('idx:')) { const ix = this.indices.find((i) => i.id === s.slice(4)); if (ix) ix.loaded = false; } else this.quotes.delete(s);
+    }
+    this.fallback.clear();
+    this.snapshotAt = 0;
+  }
+  /** Forget ALL candles (Live ⇄ Demo switch) so the next poll re-requests them from the right source. */
+  clearHistory() {
+    this.hist.clear();
+    this.histAt.clear();
+    this.histVer++;
+  }
   /** Drop history entries by key (offline demo bars) so the next poll fetches real candles. */
   forgetHistory(keys: Iterable<string>) {
     for (const k of keys) { this.hist.delete(k); this.histAt.delete(k); }

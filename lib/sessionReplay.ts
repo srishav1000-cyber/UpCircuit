@@ -1,6 +1,7 @@
 // Post-market Historical Session Replay ("Market DVR"): everything here is PURE — it turns one recorded NSE session into precomputed frames
 // and moments, and holds the playback clock maths. Nothing in this file touches live quotes, the surveillance engine, the network or the database;
 // the API route does the I/O and hands the raw rows / Yahoo body to `assembleReplay`.
+import { baselinePrice, INTRADAY_BAND_PCT } from '@/lib/priceAnchors';
 import type { SessionBar } from './yahoo';
 import type { TickRow } from './offmarketSimulation';
 import { BUCKETS, SESSION_CLOSE_MIN, SESSION_OPEN_MIN, windowSurge, type IntradayProfile } from './volumeBaseline';
@@ -154,19 +155,22 @@ export function parseYahooSessions(body: unknown): { date: string; bars: Session
 }
 
 /** Deterministic labelled test data (mulberry32 on a string hash): random-walk price, U-shaped volume. NEVER market data. */
-export function syntheticBars(symbol: string, date: string): SessionBar[] {
+export function syntheticBars(symbol: string, date: string, anchor?: number | null): SessionBar[] {
+  // price-anchored: cached real price when the caller has one, else the late-Nov-2026 baseline; every bar stays within ±INTRADAY_BAND_PCT of it
+  const base = anchor && Number.isFinite(anchor) && anchor > 0 ? anchor : baselinePrice(symbol);
+  const lo = base * (1 - INTRADAY_BAND_PCT / 100), hi = base * (1 + INTRADAY_BAND_PCT / 100);
   let h = 1779033703 ^ (symbol + date).length;
   for (const c of symbol + date) { h = Math.imul(h ^ c.charCodeAt(0), 3432918353); h = (h << 13) | (h >>> 19); }
   let s = h >>> 0;
   const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
   const out: SessionBar[] = [];
-  let p = 1000;
+  let p = base;
   for (let k = 0; k < SESSION_MINUTES; k++) {
     const o = p;
-    p = Math.max(1, p * (1 + (rnd() - 0.5) * 0.0016 + (k === 40 ? 0.006 : 0)));
+    p = Math.min(hi, Math.max(lo, p * (1 + (rnd() - 0.5) * 0.0016 + (k === 40 ? 0.006 : 0) + (base - p) / base * 0.004)));
     const u = Math.abs(k - SESSION_MINUTES / 2) / (SESSION_MINUTES / 2);          // 1 at the edges, 0 midday
     const vol = Math.round(8000 * (0.35 + u * u * 1.6) * (0.6 + rnd() * 0.8) * (k >= 150 && k < 165 ? 4 : 1));
-    out.push({ t: istEpoch(date, SESSION_OPEN_MIN + k), open: o, high: Math.max(o, p) * (1 + rnd() * 0.0004), low: Math.min(o, p) * (1 - rnd() * 0.0004), close: p, volume: vol });
+    out.push({ t: istEpoch(date, SESSION_OPEN_MIN + k), open: o, high: Math.min(hi, Math.max(o, p) * (1 + rnd() * 0.0004)), low: Math.max(lo, Math.min(o, p) * (1 - rnd() * 0.0004)), close: p, volume: vol });
   }
   return out;
 }
@@ -256,6 +260,8 @@ export interface AssembleInput {
   profile?: IntradayProfile | null;
   /** only the opt-in labelled fallback */
   allowSynthetic?: boolean;
+  /** price anchor for the synthetic fallback (cached real price); default = baselinePrice(symbol) */
+  anchor?: number | null;
 }
 export type AssembleResult = { ok: true; session: ReplaySession } | { ok: false; reason: 'no_data'; availableDates: string[]; notes: string[] };
 
@@ -274,7 +280,7 @@ export function assembleReplay(i: AssembleInput): AssembleResult {
     if (recorded.length) notes.push(`Only ${recorded.length} recorded minute(s) for this date (< ${MIN_RECORDED_MINUTES}); used Yahoo 1-minute bars instead.`);
     if (ySess) { bars = ySess.bars; prov = 'Yahoo 1m Intraday Bars'; }
   }
-  if (!prov && i.allowSynthetic) { bars = syntheticBars(i.symbol, i.date); prov = 'Synthetic Fallback'; prevClose = null; notes.push(SYNTHETIC_DISCLOSURE); }
+  if (!prov && i.allowSynthetic) { bars = syntheticBars(i.symbol, i.date, i.anchor); prov = 'Synthetic Fallback'; prevClose = null; notes.push(SYNTHETIC_DISCLOSURE); }
   if (!prov) {
     if (!ySess && sessions.length) notes.push(`No Yahoo 1-minute session for ${i.date}; Yahoo carries ${sessions.map((s) => s.date).join(', ')}.`);
     return { ok: false, reason: 'no_data', availableDates, notes };

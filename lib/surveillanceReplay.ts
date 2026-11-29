@@ -1,6 +1,7 @@
 // Deterministic "market burst" replay: a scripted multi-stock tick + 5-level depth scenario that is pushed through the REAL pipeline
 // (DepthFlagTracker → obiOfBook/topFiveImbalance → VolumeWindow R(t) → confirmFlag). It is synthetic and labelled as such everywhere it is shown;
 // it never touches the engine's quotes, the cloud, or any stored record — the runner only holds its own in-memory state.
+import { anchorPrice, type Anchors } from '@/lib/priceAnchors';
 import { DepthFlagTracker, type DepthFlag } from './heuristicFlags';
 import { topFiveImbalance, obiValue } from './depthImbalance';
 import { VolumeWindow, expectedCumAt, BUCKETS, type IntradayProfile } from './volumeBaseline';
@@ -71,10 +72,16 @@ export const REPLAY_PHASES: ReplayPhase[] = [
   { atMin: 21, symbol: 'INFY', text: 'Price touches the upper circuit band.' },
 ];
 
-export function buildReplay(seed = 11): ReplayScenario {
+/**
+ * `anchors` = cached real prices (lib/priceAnchors.ts); each scripted stock's previous close is `cachedRealPrice ?? baselinePrice`, so the sandbox
+ * prices look like the real market. The scripted moves are fixed percentages of it. EXCEPTION: INFY deliberately climbs to its upper circuit
+ * (that IS the scenario), so the ±1.8 % intraday band used by the other demo generators does not apply to it.
+ */
+export function buildReplay(seed = 11, anchors?: Anchors): ReplayScenario {
   const rnd = rng(seed), frames: ReplayFrame[] = [], profiles: Record<string, IntradayProfile> = {};
   const n = (REPLAY_MINUTES * 60_000) / REPLAY_STEP_MS;
-  for (const p of PLANS) {
+  for (const plan of PLANS) {
+    const p: Plan = { ...plan, prev: r2(anchorPrice(plan.symbol, anchors)) };
     const prof = (profiles[p.symbol] = replayProfile(p.fullDay));
     let cum = Math.round(expectedCumAt(prof, REPLAY_START_MS) ?? 0);
     const upper = r2(p.prev * (1 + p.band / 100)), lower = r2(p.prev * (1 - p.band / 100));
