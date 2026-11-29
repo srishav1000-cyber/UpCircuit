@@ -149,7 +149,7 @@ test('symbol switcher: Navbar action menu item (/) + desk inline switcher are wi
 });
 test('desk switcher renders the current symbol and searches the universe', () => {
   const html = renderToStaticMarkup(createElement(DeskSymbolSwitcher, { instruments: SEED_INSTRUMENTS, symbol: 'RELIANCE', onSwitch: () => undefined }));
-  assert.match(html, /desk-switcher-current[^>]*>RELIANCE</); assert.match(html, /Switch symbol…/); assert.match(html, /role="combobox"/);
+  assert.match(html, /desk-switcher-current[^>]*>RELIANCE</); assert.match(html, /Search 229 stocks/); assert.match(html, /role="combobox"/);
   const idx = buildIndex(SEED_INSTRUMENTS);
   assert.ok(searchInstruments(idx, 'TCS', 6).some((r) => r.symbol === 'TCS')); assert.ok(searchInstruments(idx, 'infosy', 6).some((r) => r.symbol === 'INFY'), 'typo-tolerant');
   assert.equal(searchInstruments(idx, 'zzzzqqqq', 6).length, 0);

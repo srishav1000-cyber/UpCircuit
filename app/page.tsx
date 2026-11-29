@@ -14,7 +14,9 @@ import { useDemoSimulator } from '@/hooks/useDemoSimulator';
 import { useAudioAlerts } from '@/hooks/useAudioAlerts';
 import { appPath } from '@/lib/appUrl';
 import { CircuitLogDrawer } from '@/components/CircuitLogDrawer';
-import { nearLimit } from '@/lib/circuitTracker';
+import { nearLimit, fromHit, mergeHistory } from '@/lib/circuitTracker';
+import { useCircuitHitScan, useHitLog } from '@/hooks/useCircuitHitScan';
+import { clearHitLog, OPEN_HIT_LOG_EVENT } from '@/lib/circuitBus';
 import { sendCircuitEmail } from '@/lib/alertEmail';
 import { sendCircuitPush } from '@/lib/alertPush';
 import { currentPushEndpoint } from '@/lib/pushNotifications';
@@ -195,9 +197,17 @@ function Terminal() {
     if (getNotify().landing === 'terminal' && !window.location.pathname.startsWith('/terminal') && !new URLSearchParams(window.location.search).get('symbol')) setView('terminal');
   }, [user]);
   const [logOpen, setLogOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setLogOpen(true);
+    window.addEventListener(OPEN_HIT_LOG_EVENT, open);
+    if (new URLSearchParams(window.location.search).get('hitlog')) { setLogOpen(true); window.history.replaceState(null, '', '/'); }
+    return () => window.removeEventListener(OPEN_HIT_LOG_EVENT, open);
+  }, []);
   const circuitSymbols = useMemo(() => [...new Set([...favs, ...focus])], [favs, focus]);
   const demo = useDemoSimulator(engine, circuitSymbols);
   const watchedForCircuits = useMemo(() => [...new Set([...circuitSymbols, ...demo.symbols])], [circuitSymbols, demo.symbols]);
+  useCircuitHitScan(engine, version, !!dataDemo);
+  const hitLog = useHitLog();
   const circuit = useCircuitAlerts(engine, version, watchedForCircuits, (hit) => {
     // every real hit is logged to the account's alert_history; e-mail / push follow the Settings toggles (Supabase accounts only)
     // the shared circuit surveillance register (one row per stock · direction · IST day, de-duplicated by the database); real feed hits only
@@ -210,6 +220,7 @@ function Terminal() {
     });
   }, demo.active, cloud && cloudUser ? () => cloud.recentAlerts(cloudUser, 200) : undefined);
 
+  const allHistory = useMemo(() => mergeHistory(hitLog.map(fromHit), circuit.history), [hitLog, circuit.history]);
   useEffect(() => { if (logOpen) void circuit.refreshHistory(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logOpen]);
 
@@ -413,7 +424,7 @@ function Terminal() {
           onPlans={() => setPlansFor('any')}
           audioOn={audio.on}
           onToggleAudio={audio.toggle}
-          circuitCount={circuit.log.length}
+          circuitCount={allHistory.length}
           onOpenCircuitLog={() => setLogOpen(true)}
           demo={{ active: demo.active, onToggle: demo.toggle, msg: demo.msg }}
           onPersona={(x) => {
@@ -437,7 +448,7 @@ function Terminal() {
         />
         <CircuitAlerts log={circuit.log} glow={circuit.glow} audio={audio} onOpen={openChart} onOpenLog={() => setLogOpen(true)} />
         <CircuitAlertOverlay log={circuit.log} audioOn={audio.on} />
-        <CircuitLogDrawer open={logOpen} onClose={() => setLogOpen(false)} history={circuit.history} near={logOpen ? nearLimit(engine.quotes.values()) : []} nameOf={(s) => engine.master.get(s)?.name ?? engine.quotes.get(s)?.name ?? ''} onAnalyze={openStock} onClear={circuit.clearLog} synced={!!(cloud && cloudUser)} />
+        <CircuitLogDrawer open={logOpen} onClose={() => setLogOpen(false)} history={allHistory} near={logOpen ? nearLimit(engine.quotes.values()) : []} nameOf={(s) => engine.master.get(s)?.name ?? engine.quotes.get(s)?.name ?? ''} onAnalyze={openStock} onClear={() => { circuit.clearLog(); clearHitLog(); }} synced={!!(cloud && cloudUser)} />
         {welcome && <WelcomeBanner onDismiss={dismissWelcome} />}
         <CommandPalette open={paletteOpen} onClose={() => { setPaletteOpen(false); setNamePrompt(null); }} commands={paletteCommands} dynamic={paletteStocks} namePrompt={namePrompt} />
         {layoutMsg && <div role="status" data-testid="layout-toast" className="fixed bottom-14 left-1/2 z-[95] -translate-x-1/2 rounded-md border border-line bg-panel px-3 py-2 text-[12px] font-semibold text-ink shadow-xl">{layoutMsg}</div>}

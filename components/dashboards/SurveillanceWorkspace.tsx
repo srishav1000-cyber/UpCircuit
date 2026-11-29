@@ -21,6 +21,8 @@ import { EodDigestCard } from './EodDigestCard';
 import { RuleSandbox } from './RuleSandbox';
 import { topFiveImbalance, obiValue } from '@/lib/depthImbalance';
 import { isMarketOpen } from '@/lib/market';
+import { useHitLog } from '@/hooks/useCircuitHitScan';
+import { istStamp, PROVENANCE_LABEL } from '@/lib/circuitHits';
 import { istDate } from '@/lib/auditDossier';
 import type { DigestInput, EodDigest } from '@/lib/eodDigest';
 import type { CircuitEvent } from '@/lib/cloud';
@@ -249,6 +251,7 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
     return { date: today, source: 'live', flags: fl, surges: [...pk.surge.values()], obi: [...pk.obi.values()], circuit, ticks: pk.samples };
   })();
 
+  const hitLog = useHitLog();
   const onSel = useCallback((s: string) => onOpenStock(s), [onOpenStock]);
 
   return (
@@ -291,6 +294,29 @@ export function SurveillanceWorkspace({ engine, symbol, feed, cloud, onOpenStock
               </ul>
             )}
             <p className="mt-2 text-[11px] text-muted">Circuit-proximity alert rules are time-critical: they bypass Quiet Hours.</p>
+          </div>
+        </section>
+
+        {/* actual circuit hits */}
+        <section className={pane} data-testid="desk-hitlog" aria-label="Circuit hit log">
+          <PaneHead icon={<ShieldAlert size={14} />} title="Circuit Hit Log (Actual LC / UC Hits)" right={`${hitLog.length} logged`} />
+          <div className="p-3">
+            {!hitLog.length ? (
+              <p data-testid="desk-hitlog-empty" className="py-3 text-center text-[12px] text-muted">No stock has touched a 5 / 10 / 20 % limit in the loaded data yet. Hits are detected from the initial snapshot, every tick and the Demo Circuit Simulator.</p>
+            ) : (
+              <ul className="max-h-72 divide-y divide-ink/5 overflow-auto">
+                {hitLog.slice(0, 50).map((h) => (
+                  <li key={h.key} data-testid="desk-hitlog-row" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 text-[12px]">
+                    <button type="button" onClick={() => onSel(h.symbol)} className="w-24 truncate text-left font-bold text-ink hover:underline">{h.symbol}</button>
+                    <span className={h.dir === 'upper' ? 'text-up' : 'text-down'}>{h.dir === 'upper' ? '▲ UC' : '▼ LC'} {h.band}%</span>
+                    <span className="num text-muted">LTP {h.ltp.toFixed(2)} · limit {h.limit.toFixed(2)} · {h.pct >= 0 ? '+' : ''}{h.pct.toFixed(2)}%{h.volume ? ` · vol ${h.volume.toLocaleString('en-IN')}` : ''}</span>
+                    <span className="num ml-auto text-[11px] text-muted">{istStamp(h.at)}</span>
+                    <span className="rounded border border-ink/15 px-1 text-[10px] font-semibold text-muted">{PROVENANCE_LABEL[h.provenance]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-[11px] text-muted">Band is inferred from the move unless the exchange supplied it (±0.05 % tolerance); one row per stock · direction · band per IST day.</p>
           </div>
         </section>
 

@@ -47,6 +47,8 @@ export interface User {
   phone?: string;
   /** the phone number was confirmed by an SMS code (auth.users.phone_confirmed_at, mirrored to profiles.phone_verified) */
   phoneVerified?: boolean;
+  /** the number was confirmed with the free Virtual SMS Inbox (browser-only demo OTP) — not carrier-verified */
+  phoneVirtual?: boolean;
   /** sign-in providers linked to the account: 'email' | 'google' | 'phone' */
   providers?: string[];
   name?: string;
@@ -79,6 +81,8 @@ export interface AuthBackend {
   /** Supabase only: text a 6-digit code to an E.164 number (`data` = role/plan for a brand-new account) */
   sendOtp?(phone: string, data?: { role: Role; plan: PlanId }): Promise<{ ok: true } | { ok: false; error: string }>;
   verifyOtp?(phone: string, token: string): Promise<AuthResult>;
+  /** local (demo) backend only: sign in / create the browser-only account behind a Virtual-SMS-verified number */
+  virtualPhoneLogin?(phone: string, data?: { role: Role; plan: PlanId }): Promise<AuthResult>;
   /** Supabase only, signed in: text a code to bind a mobile number to this account (GoTrue phone_change) */
   startPhoneLink?(phone: string): Promise<{ ok: true } | { ok: false; error: string }>;
   /** Supabase only: confirm the code; resolves with the refreshed user (phone + phoneVerified) */

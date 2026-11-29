@@ -15,6 +15,10 @@ export interface HistoryEntry {
   /** day % at the trigger when known (session events carry it; cloud rows do not store it) */
   pct?: number;
   demo?: boolean;
+  /** circuit price, day volume and data provenance (set for scanner hits) */
+  limit?: number;
+  volume?: number;
+  provenance?: 'live' | 'session-close' | 'demo' | 'simulator';
   /** where we learned about it: this session, the account's cloud history, or both */
   origin: 'session' | 'cloud' | 'both';
 }
@@ -33,6 +37,12 @@ const keyOf = (symbol: string, dir: CircuitDir, band: number, at: number) => `${
 
 export function fromEvent(e: { symbol: string; dir: CircuitDir; band: number; ltp: number; pct: number; at: number; demo?: boolean }): HistoryEntry {
   return { key: keyOf(e.symbol, e.dir, e.band, e.at) + (e.demo ? '|demo' + e.at : ''), symbol: e.symbol, dir: e.dir, band: e.band, price: e.ltp, at: e.at, pct: e.pct, demo: e.demo, origin: 'session' };
+}
+
+/** scanner hit → history row (real hits share the session key so they merge with the watchlist alert instead of duplicating) */
+export function fromHit(h: { key: string; symbol: string; dir: CircuitDir; band: number; ltp: number; limit: number; pct: number; volume: number; at: number; provenance: 'live' | 'session-close' | 'demo' | 'simulator' }): HistoryEntry {
+  const fake = h.provenance === 'demo' || h.provenance === 'simulator';
+  return { key: fake ? h.key : keyOf(h.symbol, h.dir, h.band, h.at), symbol: h.symbol, dir: h.dir, band: h.band, price: h.ltp, at: h.at, pct: h.pct, demo: fake || undefined, limit: h.limit, volume: h.volume, provenance: h.provenance, origin: 'session' };
 }
 
 export function fromRows(rows: AlertRow[]): HistoryEntry[] {

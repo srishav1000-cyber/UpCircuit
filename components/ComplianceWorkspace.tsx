@@ -32,7 +32,7 @@ export function ComplianceWorkspace({ cloud, userId, role, onOpenStock, backtest
           <h1 className="text-lg font-bold text-ink">Compliance &amp; Surveillance</h1>
           <p className="text-[12px] text-muted">Circuit-event register, server-side alert rules and the audit trail.</p>
         </div>
-        {role && <span data-testid="role-badge" title={ROLE_INFO[role].blurb} className="ml-auto rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-[11px] font-bold text-accent">Role: {ROLE_INFO[role].label}</span>}
+        {role && <span data-testid="role-badge" title={ROLE_INFO[role].blurb} className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-[11px] font-bold text-accent">Role: {ROLE_INFO[role].label}</span>}
       </header>
       {feed && !desk && <FeedHealthStatus {...feed} cloud={cloud} variant="panel" className="mb-4" />}
       {!cloud || !userId || !role ? (
@@ -49,7 +49,7 @@ export function ComplianceWorkspace({ cloud, userId, role, onOpenStock, backtest
           {active === 'register' && <SurveillanceRegister cloud={cloud} role={role} onOpenStock={onOpenStock} />}
           {active === 'rules' && <><CircuitLogicCard /><AlertRuleManager cloud={cloud} userId={userId} /><AlertDeliveryLog cloud={cloud} /></>}
           {active === 'audit' && <AuditTrail cloud={cloud} canVerify={can(role, 'audit.verify')} canExport={can(role, 'audit.export')} />}
-          {active === 'backtest' && <PredictionBacktest defaultSymbols={backtestSymbols} />}
+          {active === 'backtest' && <PredictionBacktest defaultSymbols={backtestSymbols} instruments={desk?.instruments} />}
           {active === 'ai' && <AiSignoffs cloud={cloud} />}
           {active === 'users' && <UserAdmin cloud={cloud} selfId={userId} />}
           {!can(role, 'register.view') && <p className="mt-4 text-[11px] text-muted">Your role (Viewer) does not include the surveillance register. Ask an admin for the Analyst role.</p>}

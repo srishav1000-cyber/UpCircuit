@@ -1,5 +1,6 @@
 'use client';
 
+import { VIRTUAL_SMS_FILL_EVENT, hasVirtualOtp } from '@/lib/virtualSms';
 import { useEffect, useRef, useState } from 'react';
 import { OTP_RE, PLANS, ROLES, canUse, cleanFullName, coerceRole, normalizeIndianMobile, planOf, validateCredentials, validateFullName, type PlanId, type Role } from '@/lib/auth';
 import { safeNext } from '@/lib/oauthCallback';
@@ -50,6 +51,7 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
     const r = await signInWithGoogle(safeNext(new URLSearchParams(window.location.search).get('next')));
     if (r.error !== 'Redirecting to Google…') setErr(r.error);
   };
+  const [virtualSms, setVirtualSms] = useState(false);
   const sendCode = async () => {
     if (!e164) return setErr('Enter a valid 10-digit Indian mobile number (starts with 6–9).');
     setBusy(true);
@@ -60,6 +62,7 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
     setOtpSent(true);
     setOtp('');
     setWait(30);
+    setVirtualSms(hasVirtualOtp(e164)); // the free Virtual SMS Inbox answered instead of a paid gateway
   };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +177,12 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
                 <div data-testid="auth-otp-block">
                   <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400"><span>Enter the 6-digit code sent to {e164 ?? phone}</span><button type="button" onClick={() => { setOtpSent(false); setOtp(''); setErr(null); }} className="font-semibold text-blue-400 hover:text-blue-300" data-testid="auth-change-phone">Change number</button></div>
                   <OtpInput value={otp} onChange={setOtp} />
+                  {virtualSms && (
+                    <p data-testid="auth-virtual-sms-note" className="mt-2 text-[11px] text-amber-300">
+                      No SMS gateway is attached, so your code appears in the <b>Virtual SMS Inbox</b> on screen (valid 5 min). {' '}
+                      <button type="button" data-testid="auth-use-email-otp" onClick={() => { setMethod('email'); setOtpSent(false); setVirtualSms(false); setErr(null); }} className="font-semibold underline">Use Free Email OTP instead</button>
+                    </p>
+                  )}
                   <button type="button" disabled={wait > 0 || busy} onClick={sendCode} data-testid="auth-resend" className="mt-2 text-[11px] font-semibold text-blue-400 hover:text-blue-300 disabled:text-slate-600">{wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}</button>
                 </div>
               )}
@@ -228,6 +237,12 @@ export function AuthScreen({ onDone }: { onDone?: () => void } = {}) {
 /** Six single-digit boxes: auto-advance, backspace goes back, paste fills all six. `value` is the digits typed so far. */
 export function OtpInput({ value, onChange, testid = 'auth-otp' }: { value: string; onChange: (v: string) => void; testid?: string }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
+  useEffect(() => {
+    // "Auto-fill" button of the Virtual SMS Inbox
+    const on = (e: Event) => { const c = String((e as CustomEvent<string>).detail ?? '').replace(/\D/g, '').slice(0, 6); if (c) onChange(c); };
+    window.addEventListener(VIRTUAL_SMS_FILL_EVENT, on);
+    return () => window.removeEventListener(VIRTUAL_SMS_FILL_EVENT, on);
+  }, [onChange]);
   const digits = value.padEnd(6, ' ').split('');
   const set = (i: number, d: string) => {
     const next = (value.slice(0, i) + d + value.slice(i + 1)).replace(/\D/g, '').slice(0, 6);

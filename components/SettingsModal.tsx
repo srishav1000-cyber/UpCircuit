@@ -1,5 +1,6 @@
 'use client';
 
+import { hasVirtualOtp } from '@/lib/virtualSms';
 import { AlertChannelsStatus } from '@/components/settings/AlertChannelsStatus';
 import { TestPushSection } from '@/components/settings/TestPushSection';
 import { QuietHoursSection } from '@/components/settings/QuietHoursSection';
@@ -73,6 +74,7 @@ function PhoneLink() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const [wait, setWait] = useState(0);
+  const [virtualNote, setVirtualNote] = useState(false);
   useEffect(() => {
     if (wait <= 0) return;
     const t = setTimeout(() => setWait((w) => w - 1), 1000);
@@ -93,6 +95,7 @@ function PhoneLink() {
     setStage('code');
     setCode('');
     setWait(30);
+    setVirtualNote(hasVirtualOtp(e164));
   };
   const verify = async () => {
     setErr('');
@@ -117,9 +120,8 @@ function PhoneLink() {
       </div>
       {user.phone && <div className="mt-1 text-sm text-ink" data-testid="phone-current">{maskPhone(user.phone)}</div>}
       {ok && <p role="status" data-testid="link-ok" className="mt-2 rounded-md bg-up/10 px-3 py-2 text-[12px] text-up">{ok}</p>}
-      {backend !== 'supabase' ? (
-        <p className="mt-2 text-[12px] text-muted">Linking a mobile number needs a Supabase account (this is a browser-only demo account).</p>
-      ) : verified && !editing ? (
+      {user.phoneVirtual && <p data-testid="phone-virtual-note" className="mt-1 text-[11px] text-amber-400">Linked with the free Virtual SMS Inbox (demo) — this browser only, not carrier-verified.</p>}
+      {verified && !editing ? (
         <button type="button" className={`${btn} mt-2`} data-testid="phone-change" onClick={() => { setEditing(true); setOk(''); }}>Change number</button>
       ) : (
         <div className="mt-3 space-y-2">
@@ -133,6 +135,7 @@ function PhoneLink() {
             <div data-testid="link-otp-block" className="space-y-2">
               <div className="text-[12px] text-muted">Enter the 6-digit code sent to {e164 ? maskPhone(e164) : 'your number'}.</div>
               <OtpInput value={code} onChange={setCode} testid="link-otp" />
+              {virtualNote && <p data-testid="link-virtual-note" className="text-[11px] text-amber-400">No SMS gateway is attached, so the code appears in the <b>Virtual SMS Inbox</b> on screen (valid 5 min).</p>}
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className={primary} disabled={busy} data-testid="link-verify" onClick={() => void verify()}>{busy ? 'Verifying…' : 'Verify & link'}</button>
                 <button type="button" className={btn} disabled={wait > 0 || busy} data-testid="link-resend" onClick={() => void send()}>{wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}</button>

@@ -11,7 +11,7 @@ const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ───────────── local demo backend ───────────── */
 
-interface LocalRec { id: string; email: string; salt: string; hash: string; role: Role; plan: PlanId }
+interface LocalRec { id: string; email: string; salt: string; hash: string; role: Role; plan: PlanId; phone?: string }
 const USERS = 'upcircuit:auth:users';
 const SESSION = 'upcircuit:auth:session';
 const ITER = 120_000;
@@ -24,7 +24,7 @@ async function pbkdf2(password: string, salt: Uint8Array): Promise<string> {
 }
 /** constant-time-ish compare */
 const same = (a: string, b: string) => a.length === b.length && a.split('').reduce((d, ch, i) => d | (ch.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
-const pub = (r: LocalRec): User => ({ id: r.id, email: r.email, role: r.role, plan: r.plan });
+const pub = (r: LocalRec): User => ({ id: r.id, email: r.email, role: r.role, plan: r.plan, ...(r.phone ? { phone: r.phone, phoneVerified: true, phoneVirtual: true, providers: ['phone'] } : {}) });
 
 /**
  * Browser-only demo accounts: salted PBKDF2 hashes in localStorage. Good for the capstone demo and offline development;
@@ -70,6 +70,20 @@ export function createLocalBackend(store: Store): AuthBackend {
       const salt = rec ? unb64(rec.salt) : crypto.getRandomValues(new Uint8Array(16)); // same work for unknown emails
       const hash = await pbkdf2(password, salt);
       if (!rec || !same(hash, rec.hash)) return fail('Incorrect email or password.');
+      store.setItem(SESSION, rec.id);
+      return { ok: true, user: pub(rec) };
+    },
+    async virtualPhoneLogin(phone, data) {
+      const users = read();
+      const key = `m${phone.replace(/\D/g, '')}@mobile.virtual`; // reserved pseudo-address; the random hash below makes password login impossible
+      let rec = users[key];
+      if (!rec) {
+        const role = data && isRole(data.role) ? data.role : 'retail';
+        const plan = data && isPlan(data.plan) && canUse(data.plan, role) ? data.plan : 'full';
+        rec = { id: crypto.randomUUID(), email: key, salt: b64(crypto.getRandomValues(new Uint8Array(16))), hash: b64(crypto.getRandomValues(new Uint8Array(32))), role, plan, phone };
+        users[key] = rec;
+        write(users);
+      }
       store.setItem(SESSION, rec.id);
       return { ok: true, user: pub(rec) };
     },

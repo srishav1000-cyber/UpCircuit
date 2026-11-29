@@ -1,10 +1,11 @@
 'use client';
 
+import { emitVirtualSms, hasVirtualOtp, isUnsupportedPhoneError, issueVirtualOtp, verifyVirtualOtp, virtualPhoneKey } from '@/lib/virtualSms';
 import { purgeUserCache } from '@/lib/signOutClean';
 import { clearAck } from '@/lib/disclosure';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type AuthBackend, type AuthResult, type PlanId, type Role, type User } from '@/lib/auth';
-import { pickBackend } from '@/lib/authBackends';
+import { createLocalBackend, pickBackend } from '@/lib/authBackends';
 import { appUrl } from '@/lib/appUrl';
 import { PKCE_COOKIE, PKCE_TTL_SEC } from '@/lib/pkce';
 import { NEXT_COOKIE } from '@/lib/oauthCallback';
@@ -50,7 +51,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
+  const virtualData = useRef<{ role: Role; plan: PlanId } | undefined>(undefined);
   const put = useCallback((u: User | null) => {
+    if (u && u.id !== 'guest' && !u.phone) {
+      try { const vp = localStorage.getItem(virtualPhoneKey(u.id)); if (vp) u = { ...u, phone: vp, phoneVerified: true, phoneVirtual: true }; } catch { /* storage blocked */ }
+    }
     setScope(u && u.id !== 'guest' ? u.id : null); // before state commits → hooks of the remounted terminal see the right namespace
     setUser(u);
   }, []);
@@ -63,7 +68,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       be.current = null; // storage blocked
     }
     (async () => {
-      const u = (await be.current?.restore().catch(() => null)) ?? null;
+      let u = (await be.current?.restore().catch(() => null)) ?? null;
+      if (!u && be.current && be.current.kind !== 'local') {
+        // a Virtual-SMS account lives in the browser-only backend even when Supabase is configured
+        try {
+          const lb = createLocalBackend(localStorage);
+          const lu = await lb.restore();
+          if (lu?.email.endsWith('@mobile.virtual')) { be.current = lb; u = lu; }
+        } catch { /* storage blocked */ }
+      }
       if (!alive) return;
       put(u ?? (REQUIRED ? null : GUEST));
       setReady(true);
@@ -110,9 +123,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.location.assign(r.url);
         return { ok: false as const, error: 'Redirecting to Google…' };
       },
-      sendOtp: async (phone, data) => (be.current?.sendOtp ? be.current.sendOtp(phone, data) : { ok: false as const, error: 'Phone OTP login needs Supabase accounts — set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.' }),
-      sendPhoneLink: async (phone) => (be.current?.startPhoneLink ? be.current.startPhoneLink(phone) : { ok: false as const, error: 'Linking a mobile number needs a Supabase account.' }),
-      confirmPhoneLink: (phone, code) => wrap(async () => (be.current?.confirmPhoneLink ? be.current.confirmPhoneLink(phone, code) : { ok: false as const, error: 'Linking a mobile number needs a Supabase account.' })),
+      // No paid SMS gateway / DLT sender ("Unsupported phone provider"), demo accounts or offline → the free Virtual SMS Inbox (lib/virtualSms.ts)
+      sendOtp: async (phone, data) => {
+        const virtual = () => { virtualData.current = data; emitVirtualSms({ ...issueVirtualOtp(phone), purpose: 'signin' }); return { ok: true as const }; };
+        if (!be.current?.sendOtp || (typeof navigator !== 'undefined' && navigator.onLine === false)) return virtual();
+        const r = await be.current.sendOtp(phone, data).catch(() => ({ ok: false as const, error: 'Unsupported phone provider (network)' }));
+        return !r.ok && isUnsupportedPhoneError(r.error) ? virtual() : r;
+      },
+      sendPhoneLink: async (phone) => {
+        const virtual = () => { emitVirtualSms({ ...issueVirtualOtp(phone), purpose: 'link' }); return { ok: true as const }; };
+        if (!be.current?.startPhoneLink || (typeof navigator !== 'undefined' && navigator.onLine === false)) return virtual();
+        const r = await be.current.startPhoneLink(phone).catch(() => ({ ok: false as const, error: 'Unsupported phone provider (network)' }));
+        return !r.ok && isUnsupportedPhoneError(r.error) ? virtual() : r;
+      },
+      confirmPhoneLink: (phone, code) =>
+        wrap(async () => {
+          if (hasVirtualOtp(phone)) {
+            const v = verifyVirtualOtp(phone, code);
+            if (!v.ok) return { ok: false as const, error: v.error };
+            if (!user || user.id === 'guest') return { ok: false as const, error: 'Sign in first.' };
+            try { localStorage.setItem(virtualPhoneKey(user.id), phone); } catch { /* storage blocked — the link lasts for this session */ }
+            return { ok: true as const, user: { ...user, phone, phoneVerified: true, phoneVirtual: true } };
+          }
+          return be.current?.confirmPhoneLink ? be.current.confirmPhoneLink(phone, code) : { ok: false as const, error: 'Linking a mobile number needs a Supabase account.' };
+        }),
       linkGoogle: async (next) => {
         const b = be.current;
         if (!b?.startGoogleLink) return { ok: false as const, error: 'Linking Google needs a Supabase account.' };
@@ -124,7 +158,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.location.assign(r.url);
         return { ok: false as const, error: 'Redirecting to Google…' };
       },
-      verifyOtp: (phone, code) => wrap(async () => (be.current?.verifyOtp ? be.current.verifyOtp(phone, code) : { ok: false as const, error: 'Phone OTP login needs Supabase accounts.' })),
+      verifyOtp: (phone, code) =>
+        wrap(async () => {
+          if (hasVirtualOtp(phone)) {
+            const v = verifyVirtualOtp(phone, code);
+            if (!v.ok) return { ok: false as const, error: v.error };
+            const lb = be.current?.virtualPhoneLogin ? be.current : createLocalBackend(localStorage);
+            be.current = lb;
+            return lb.virtualPhoneLogin!(phone, virtualData.current);
+          }
+          return be.current?.verifyOtp ? be.current.verifyOtp(phone, code) : { ok: false as const, error: 'No code was requested for this number — tap Send code first.' };
+        }),
       getToken: async () => (await be.current?.accessToken().catch(() => null)) ?? null,
       signOut: async () => {
         clearAck();                                                  // the next sign-in must accept the regulatory disclosure again

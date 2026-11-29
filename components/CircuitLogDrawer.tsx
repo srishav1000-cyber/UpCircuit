@@ -127,7 +127,10 @@ export function CircuitLogDrawer({ open, onClose, history, near, nameOf, onAnaly
                   <div className="num mt-1 flex flex-wrap gap-x-4 text-[12px] text-slate-300">
                     <span>Price at trigger ₹{fmt(e.price)}</span>
                     {e.pct !== undefined && <span>{fmtPct(e.pct)}</span>}
+                    {e.limit !== undefined && <span>Circuit ₹{fmt(e.limit)}</span>}
+                    {!!e.volume && <span>Vol {e.volume.toLocaleString('en-IN')}</span>}
                     <span className="text-slate-400">{dateTime(e.at)} IST</span>
+                    {e.provenance && <span className="rounded border border-slate-600 px-1 text-[9px] font-semibold tracking-wider text-slate-300" data-testid="hit-prov">{e.provenance === 'session-close' ? 'SESSION CLOSE' : e.provenance.toUpperCase()}</span>}
                   </div>
                   <Actions symbol={e.symbol} dir={e.dir} onAnalyze={onAnalyze} onClose={onClose} />
                 </li>

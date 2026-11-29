@@ -360,3 +360,68 @@ test('final polish wiring: DVR picker, Search button, theme tokens, logic card, 
   assert.match(footerProvenance('delayed', { kind: 'demo', at: 0, reason: 'manual' }), /Anchored Demo Data/);
   assert.match(footerProvenance('delayed', { kind: 'saved', at: 1 }), /Saved Snapshot/);
 });
+
+// ── UX & Surveillance upgrade ──
+import { OTP_TTL_MS, MAX_ATTEMPTS, clearVirtualOtps, generateOtp, hasVirtualOtp, isUnsupportedPhoneError, issueVirtualOtp, smsText, verifyVirtualOtp } from '../lib/virtualSms';
+import { detectHit, hitKey, istStamp } from '../lib/circuitHits';
+import { clearHitLog, getFresh, getHitLog, publishHits } from '../lib/circuitBus';
+import { PRESETS, resolveShortForm, suggestSymbols } from '../lib/symbolAliases';
+
+test('virtual SMS OTP: 6 digits, 5-min TTL, single use, attempt limit, provider-error interception', () => {
+  clearVirtualOtps();
+  assert.equal(generateOtp(() => 0).length, 6); assert.match(generateOtp(), /^\d{6}$/);
+  const t0 = 1_000_000;
+  const sms = issueVirtualOtp('+919876543210', t0, () => 0.123456);
+  assert.match(sms.code, /^\d{6}$/); assert.equal(sms.expiresAt, t0 + OTP_TTL_MS); assert.equal(smsText(sms.code), `UpCircuit OTP: ${sms.code}`);
+  assert.equal(hasVirtualOtp('+919876543210', t0 + 1000), true);
+  const bad = verifyVirtualOtp('+919876543210', sms.code === '000000' ? '111111' : '000000', t0 + 1000); assert.equal(bad.ok, false);
+  assert.equal(verifyVirtualOtp('+919876543210', sms.code, t0 + 2000).ok, true);
+  assert.equal(verifyVirtualOtp('+919876543210', sms.code, t0 + 3000).ok, false, 'single use');
+  const s2 = issueVirtualOtp('+911111111111', t0);
+  assert.equal(verifyVirtualOtp('+911111111111', s2.code, t0 + OTP_TTL_MS + 1).ok, false, 'expired');
+  const s3 = issueVirtualOtp('+912222222222', t0); const wrong = s3.code === '999999' ? '888888' : '999999';
+  for (let i = 0; i < MAX_ATTEMPTS; i++) verifyVirtualOtp('+912222222222', wrong, t0 + 10);
+  assert.equal(verifyVirtualOtp('+912222222222', s3.code, t0 + 20).ok, false, 'locked after max attempts');
+  assert.ok(isUnsupportedPhoneError('Unsupported phone provider')); assert.ok(!isUnsupportedPhoneError('Invalid login credentials'));
+  const auth = read('hooks/useAuth.tsx'); assert.match(auth, /isUnsupportedPhoneError/); assert.match(auth, /issueVirtualOtp/);
+  assert.match(read('components/AuthScreen.tsx'), /Use Free Email OTP instead/);
+});
+
+test('circuit hit detection: +5.00% UC / −5.00% LC, bands 10/20, non-hits, dedupe, IST stamp', () => {
+  const q = (ltp: number, prevClose = 100) => ({ symbol: 'MAYURFL', ltp, prevClose });
+  const uc = detectHit(q(105.0)); assert.ok(uc && uc.dir === 'upper' && uc.band === 5 && uc.limit === 105);
+  const lc = detectHit(q(95.0)); assert.ok(lc && lc.dir === 'lower' && lc.band === 5);
+  assert.equal(detectHit(q(110))?.band, 10); assert.equal(detectHit(q(80))?.band, 20);
+  assert.ok(detectHit(q(104.96)), '−0.04% from limit still counts'); // 4.96 ≥ 5 − 0.05
+  assert.equal(detectHit(q(104.5)), null); assert.equal(detectHit(q(105.2)), null);
+  assert.equal(detectHit(q(0)), null);
+  // exchange-supplied limits win
+  const known = detectHit({ symbol: 'X', ltp: 102, prevClose: 100, upperCircuit: 102, lowerCircuit: 98, circuitBand: 2, bandKnown: true }); assert.ok(known?.exact && known.band === 2);
+  clearHitLog();
+  const at = Date.UTC(2026, 10, 29, 8, 30, 0); // 14:00 IST
+  const e = (sym: string) => ({ key: hitKey(sym, 'upper', 5, at, 'session-close'), symbol: sym, exch: 'NSE' as const, dir: 'upper' as const, band: 5, ltp: 105, limit: 105, pct: 5, volume: 1000, at, provenance: 'session-close' as const });
+  assert.equal(publishHits([e('MAYURFL'), e('MRUTR'), e('HFCL')]).length, 3);
+  assert.equal(publishHits([e('MAYURFL')]).length, 0, 'deduped per symbol+band');
+  assert.equal(getHitLog().length, 3); assert.equal(getFresh().length, 3);
+  clearHitLog(); assert.equal(getHitLog().length, 0);
+  assert.equal(istStamp(at), '29 Nov 2026, 14:00:00 IST');
+  // wiring
+  assert.match(read('components/Providers.tsx'), /<CircuitHitStack \/>`?|<CircuitHitStack/);
+  assert.match(read('components/CircuitHitStack.tsx'), /z-\[9999\]/); assert.match(read('components/CircuitHitStack.tsx'), /View Hit Log/);
+  assert.match(read('app/page.tsx'), /useCircuitHitScan/); assert.match(read('components/dashboards/SurveillanceWorkspace.tsx'), /Circuit Hit Log \(Actual LC \/ UC Hits\)/);
+});
+
+test('short-form symbol resolution + preset packs + inline desk search', () => {
+  const all = (_: string) => true;
+  assert.deepEqual(resolveShortForm('ril'), ['RELIANCE']); assert.deepEqual(resolveShortForm('SBI'), ['SBIN']);
+  assert.deepEqual(resolveShortForm('tata'), ['TATAMOTORS', 'TATASTEEL', 'TCS']); assert.deepEqual(resolveShortForm('bajaj'), ['BAJFINANCE', 'BAJAJ-AUTO']);
+  assert.deepEqual(resolveShortForm('kl'), ['KALYANKJIL', 'KPITTECH']); assert.deepEqual(resolveShortForm('hul'), ['HINDUNILVR']);
+  assert.deepEqual(resolveShortForm('tata', (s) => s !== 'TCS'), ['TATAMOTORS', 'TATASTEEL'], 'only tickers that exist');
+  assert.deepEqual(resolveShortForm('zzz'), []);
+  const sg = suggestSymbols('airtel', () => [{ symbol: 'AIRTELPP', name: 'Airtel PP' }], () => 'Bharti Airtel', all);
+  assert.equal(sg[0].symbol, 'BHARTIARTL'); assert.equal(sg[0].via, 'alias'); assert.ok(sg.some((x) => x.symbol === 'AIRTELPP'));
+  assert.deepEqual(PRESETS.map((p) => p.label), ['Nifty Leaders', 'PSU Banks', 'Circuit Movers']);
+  assert.match(read('components/PredictionBacktest.tsx'), /bt-preset-/); assert.match(read('components/PredictionBacktest.tsx'), /bt-suggest/);
+  assert.match(read('components/dashboards/DeskSymbolSwitcher.tsx'), /suggestSymbols/);
+  assert.match(read('components/ComplianceWorkspace.tsx'), /shrink-0 whitespace-nowrap/);
+});
