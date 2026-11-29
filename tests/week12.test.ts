@@ -6,7 +6,7 @@ import * as React from 'react';
 import { createElement } from 'react';
 (globalThis as unknown as { React: typeof React }).React = React;
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DEMO_MAX_MOVE_PCT, demoBars, demoRowFor, demoRows, hash32, lastSessionClose, offlineText, rng } from '../lib/offlineDemo';
+import { DEMO_MAX_MOVE_PCT, DEMO_TICK_MS, demoStep, demoBars, demoRowFor, demoRows, hash32, lastSessionClose, offlineText, rng } from '../lib/offlineDemo';
 import { MarketEngine, TF_CONFIG, TIMEFRAMES, isMarketOpen } from '../lib/market';
 import { SEED_INSTRUMENTS } from '../lib/instruments';
 import { OfflineProvider } from '../components/OfflineContext';
@@ -239,4 +239,52 @@ test('Live / Demo switch: pill in Navbar + banner, "an NSE session" wording, gue
   assert.match(player, /an NSE session/); assert.doesNotMatch(player, /one recorded NSE session/);
   const st = read('app/settings/page.tsx');
   assert.match(st, /GuestSettings/); assert.doesNotMatch(st, /window\.location\.assign/);
+});
+
+/* ───────────── Week 12 Part 3: simulated demo tick stream ───────────── */
+test('demo tick stepping: moves prices inside the ±1.8 % anchor band, never mutates anchors / snapshots, never alerts', () => {
+  assert.equal(DEMO_TICK_MS, 1500);
+  const anchors = { RELIANCE: { p: 1164.9, t: 7 }, HDFCBANK: { p: 819.45, t: 7 } };
+  const frozen = JSON.stringify(anchors);
+  const e = new MarketEngine(SEED_INSTRUMENTS);
+  const want = ['RELIANCE', 'HDFCBANK', 'TCS', 'SBIN'].map((symbol) => ({ symbol, sector: '' }));
+  e.ingestFallback(demoRows(want, SAT, true, anchors), lastSessionClose(SAT));
+  const ticks: number[] = []; e.onTick((t) => ticks.push(t.ltp));
+  const start = Object.fromEntries(want.map((w) => [w.symbol, e.quotes.get(w.symbol)!.ltp]));
+  const seen = new Map<string, Set<number>>(want.map((w) => [w.symbol, new Set<number>()]));
+  const alertsBefore = e.alerts.length;
+  for (let seq = 1; seq <= 600; seq++) {
+    for (const w of want) {
+      const q = e.quotes.get(w.symbol)!;
+      const anchor = anchorPrice(w.symbol, anchors);
+      const next = demoStep(w.symbol, q.ltp, anchor, seq);
+      assert.ok(within(next, anchor, INTRADAY_BAND_PCT + 0.04), `${w.symbol} step ${seq}: ${next} vs ${anchor}`); // +0.04: ₹0.05 tick rounding
+      e.demoTick(w.symbol, next, SAT);
+      seen.get(w.symbol)!.add(next);
+    }
+    for (const id of ['NIFTY', 'SENSEX']) { const ix = e.indices.find((i) => i.id === id)!; const a = anchorPrice(id, anchors); const v = demoStep(id, ix.value, a, seq, 0.9, true); assert.ok(within(v, a, 0.9 + 0.01)); e.demoIndexTick(id, v, SAT); }
+  }
+  for (const w of want) assert.ok(seen.get(w.symbol)!.size > 20, `${w.symbol} actually moves`); // a stream, not a static price
+  assert.ok(ticks.length >= 600 * 6, 'chart listeners receive every simulated tick');
+  assert.equal(JSON.stringify(anchors), frozen, 'anchors untouched');
+  assert.equal(e.snapshotRows().filter((r) => !r.isIndex).length, 0, 'simulated prices never reach the saved snapshot');
+  assert.equal(e.alerts.length, alertsBefore, 'no alerts from simulated ticks');
+  // deterministic + only demo (fallback) quotes can be stepped
+  assert.equal(demoStep('TCS', 4150, 4150, 3), demoStep('TCS', 4150, 4150, 3));
+  e.ingestRows([{ symbol: 'ITC', ltp: 470, prevClose: 468, volume: 1, avgVolume: 1 } as never]);
+  e.demoTick('ITC', 480, SAT); assert.equal(e.quotes.get('ITC')!.ltp, 470, 'a real quote is never moved by the demo stream');
+  void start;
+});
+
+test('wiring: demo stream interval is cleaned up, gated to demo, and the UI labels / header layout are in place', () => {
+  const hook = read('hooks/useMarket.ts');
+  assert.match(hook, /setInterval\([\s\S]*?DEMO_TICK_MS\)/); assert.match(hook, /return \(\) => clearInterval\(id\)/); assert.match(hook, /offline\?\.kind === 'demo'/);
+  assert.match(hook, /demoIndexTick\(/); assert.match(hook, /demoTick\(/);
+  const nav = read('components/Navbar.tsx'); assert.match(nav, /DEMO STREAM ACTIVE/); assert.match(nav, /min-\[1700px\]/);
+  const feedBadgeMarkup = renderToStaticMarkup(createElement((require('../components/Navbar') as typeof import('../components/Navbar')).FeedBadge, { mode: 'delayed', demo: true }));
+  assert.match(feedBadgeMarkup, /DEMO STREAM ACTIVE/); assert.doesNotMatch(feedBadgeMarkup, /SESSION PAUSED/);
+  assert.match(read('components/HomePage.tsx'), /Anchored demo prices/); assert.match(read('components/HomePage.tsx'), /Verified session prices/);
+  assert.match(read('app/page.tsx'), /engine\.fallback\.has\(s\) \? undefined/); // price alerts skip simulated prices
+  assert.match(read('lib/market.ts'), /this\.fallback\.has\(s\)\) return;/); // circuit / surge desk skips simulated prices
+  assert.match(read('components/AnalysisActions.tsx'), /flex-nowrap/);
 });

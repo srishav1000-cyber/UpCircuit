@@ -19,7 +19,7 @@ export type View = 'home' | 'terminal' | 'compliance';
 
 interface Props {
   /** Live / Demo presenter switch */
-  dataMode?: { demo: boolean; onChange: (demo: boolean) => void };
+  dataMode?: { demo: boolean; /** demo prices are streaming (Demo switch or all-demo fallback) */ stream?: boolean; onChange: (demo: boolean) => void };
   view: View;
   onView: (v: View) => void;
   persona: Persona;
@@ -66,11 +66,11 @@ interface Props {
   onPalette?: () => void;
 }
 
-export function FeedBadge({ mode, className = '' }: { mode: FeedMode; className?: string }) {
-  const b = feedBadge(mode, isMarketOpen(Date.now()));
+export function FeedBadge({ mode, demo = false, className = '' }: { mode: FeedMode; demo?: boolean; className?: string }) {
+  const b = demo ? { text: '● DEMO STREAM ACTIVE', title: 'Demo mode: simulated ticks around anchored prices (last real quote or baseline, within ±1.8%). Not market data.', tone: 'warn' as const } : feedBadge(mode, isMarketOpen(Date.now()));
   const cls = b.tone === 'down' ? 'bg-down/15 text-down' : b.tone === 'warn' ? 'bg-warn/15 text-warn' : 'bg-accent/15 text-accent';
   return (
-    <span role="status" title={b.title} data-testid="feed-badge" data-mode={mode} className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 py-1 text-[10px] font-bold tracking-wide ${cls} ${mode === 'live' ? 'animate-pulse' : ''} ${className}`}>
+    <span role="status" title={b.title} data-testid="feed-badge" data-mode={demo ? 'demo' : mode} className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 py-1 text-[10px] font-bold tracking-wide ${cls} ${mode === 'live' ? 'animate-pulse' : ''} ${className}`}>
       {b.text}
     </span>
   );
@@ -131,8 +131,8 @@ export function AudioToggle({ on, onToggle }: { on: boolean; onToggle: () => voi
       className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition ${on ? 'border-accent/60 bg-accent/10 text-accent' : 'border-line text-muted hover:bg-line'}`}
     >
       <span aria-hidden>{on ? '🔔' : '🔕'}</span>
-      <span className="hidden xl:inline">Audio Alerts {on ? 'ON' : 'OFF'}</span>
-      <span className="sr-only xl:hidden">Audio alerts {on ? 'on' : 'off'}</span>
+      <span className="hidden min-[1700px]:inline">Audio Alerts {on ? 'ON' : 'OFF'}</span>
+      <span className="sr-only min-[1700px]:hidden">Audio alerts {on ? 'on' : 'off'}</span>
     </button>
   );
 }
@@ -317,7 +317,7 @@ function PersonaDropdown({ persona, onPersona, className = '', testId = 'persona
         className="flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-panel/80 px-2.5 text-xs font-medium text-ink transition-all hover:bg-line"
       >
         <span aria-hidden>{cur.icon}</span>
-        <span className={compact ? 'sr-only' : 'hidden lg:inline'}>{cur.label}</span>
+        <span className={compact ? 'sr-only' : 'hidden min-[1700px]:inline'}>{cur.label}</span>
         <span aria-hidden className="text-[10px] text-muted">▾</span>
       </button>
       {open && (
@@ -364,7 +364,7 @@ export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, au
       <div className="flex h-[52px] items-center gap-2 border-b border-line bg-panel px-3 md:gap-3">
         <Logo />
 
-        {onPalette && <button onClick={onPalette} data-testid="palette-trigger" title="Open command palette (Ctrl/⌘ K)" className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-line px-2 text-[11px] font-semibold text-muted hover:bg-line hover:text-ink lg:flex">⌘K</button>}
+        {onPalette && <button onClick={onPalette} data-testid="palette-trigger" title="Open command palette (Ctrl/⌘ K)" className="hidden h-8 shrink-0 items-center gap-1 rounded-md border border-line px-2 text-[11px] font-semibold text-muted hover:bg-line hover:text-ink min-[1700px]:flex">⌘K</button>}
 
         <nav className="flex shrink-0 items-center gap-0.5" aria-label="Primary">
           {((showCompliance ? ['home', 'terminal', 'compliance'] : ['home', 'terminal']) as View[]).map((v) => (
@@ -380,7 +380,7 @@ export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, au
           ))}
         </nav>
 
-        <div className="hidden min-w-[190px] flex-1 justify-center md:flex">
+        <div className="hidden min-w-[130px] flex-1 justify-center md:flex min-[1700px]:min-w-[190px]">
           <SearchBox instruments={instruments} onSelect={onSelect} inputRef={searchRef} priceOf={priceOf} />
         </div>
         <div className="flex-1 md:hidden" />
@@ -393,7 +393,7 @@ export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, au
         {onToggleAudio && <SoundMenu count={circuitCount} onOpenLog={onOpenCircuitLog} demo={demo} />}
         <ThemeToggle />
         <ActionsMenu {...actionProps} className="hidden md:block min-[1600px]:hidden" />
-        <div className="hidden items-center gap-2 min-[1600px]:flex">
+        <div className="hidden shrink-0 items-center gap-2 min-[1600px]:flex">
           <span className="rounded bg-bg px-1.5 py-1 text-[10px] font-bold text-muted" title="The analytical actions apply to the last selected stock">{symbol}</span>
           <AnalysisActions {...actionProps} variant="responsive" />
         </div>
@@ -417,7 +417,7 @@ export function Navbar({ dataMode, view, onView, persona, onPersona, onPlans, au
       {/* feed status + index ticker */}
       <div className="flex items-stretch border-b border-line bg-panel" aria-label="Market indices">
         <div className="flex shrink-0 items-center border-r border-line px-2">
-          <FeedBadge mode={mode} />
+          <FeedBadge mode={mode} demo={!!(dataMode?.demo || dataMode?.stream)} />
         </div>
         <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
           {indices.map((ix) => (

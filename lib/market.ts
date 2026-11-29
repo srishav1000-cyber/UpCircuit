@@ -628,6 +628,27 @@ export class MarketEngine {
     this.demoStash.clear();
   }
 
+  /**
+   * Demo tick stream (Demo mode / offline fallback): moves ONLY the displayed price of a demo (fallback) quote and notifies chart listeners.
+   * Never touches volume, depth, the alert desk, snapshots or anchors — simulated ticks are not trades. `ts` must lie inside the last demo bar.
+   */
+  demoTick(symbol: string, ltp: number, ts: number) {
+    const q = this.fallback.has(symbol) ? this.quotes.get(symbol) : undefined;
+    if (!q || !finite(ltp) || ltp <= 0) return;
+    q.ltp = ltp;
+    q.high = Math.max(q.high, ltp);
+    q.low = Math.min(q.low, ltp);
+    this.emitTick(symbol, ltp, q.volume, ts);
+  }
+  demoIndexTick(id: string, value: number, ts: number) {
+    const ix = this.fallback.has(`idx:${id}`) ? this.indices.find((i) => i.id === id) : undefined;
+    if (!ix || !finite(value) || value <= 0 || !(ix.prev > 0)) return;
+    ix.value = value;
+    ix.change = value - ix.prev;
+    ix.pct = (ix.change / ix.prev) * 100;
+    this.emitTick(id, value, 0, ts);
+  }
+
   applyIndexTick(id: string, value: number, prev?: number) {
     const ix = this.indices.find((i) => i.id === id);
     if (!ix || !finite(value) || value <= 0) return;
@@ -769,7 +790,7 @@ export class MarketEngine {
     const live = this.mode === 'live';
     this.quotes.forEach((q) => {
       const s = q.symbol;
-      if (this.demoStash.has(s)) return; // demo prices never reach the real alert desk
+      if (this.demoStash.has(s) || this.fallback.has(s)) return; // demo / simulated prices never reach the real alert desk
       const pct = (q.ltp / q.prevClose - 1) * 100;
       const hit = this.circuits.observe(q, now);
       if (hit) this.emit(hit.dir === 'upper' ? 'UPPER_CIRCUIT' : 'LOWER_CIRCUIT', q, pct, `${s} hit ${hit.dir} circuit (${hit.band}% band) at ₹${q.ltp.toFixed(2)}`, now);

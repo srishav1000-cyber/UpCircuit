@@ -25,9 +25,9 @@ function Label({ icon, full, short, variant }: { icon: string; full: string; sho
       {variant === 'full' && <span>{full}</span>}
       {variant === 'responsive' && (
         <>
-          <span className="hidden min-[1600px]:inline">{full}</span>
-          <span className="hidden min-[1400px]:inline min-[1600px]:hidden">{short}</span>
-          <span className="sr-only min-[1400px]:hidden">{full}</span>
+          <span className="hidden min-[1840px]:inline">{full}</span>
+          <span className="hidden min-[1600px]:inline min-[1840px]:hidden">{short}</span>
+          <span className="sr-only min-[1600px]:hidden">{full}</span>
         </>
       )}
       {variant === 'icons' && <span className="sr-only">{full}</span>}
@@ -39,7 +39,7 @@ function Label({ icon, full, short, variant }: { icon: string; full: string; sho
 export function AnalysisActions({ symbol, watchlisted, activeAlerts, onDeepResearch, onToggleWatchlist, onSetAlert, onOpenWatchlist, deepLabel = 'Deep Research', variant = 'full', className = '' }: Props) {
   const iconOnly = variant !== 'full';
   return (
-    <div className={`flex flex-wrap items-center gap-1.5 ${className}`} role="group" aria-label={`Actions for ${symbol}`}>
+    <div className={`flex flex-wrap items-center gap-1.5 ${variant === 'responsive' ? 'flex-nowrap whitespace-nowrap' : ''} ${className}`} role="group" aria-label={`Actions for ${symbol}`}>
       <button onClick={onDeepResearch} title={`${deepLabel} · ${symbol}`} data-testid="act-research" className={`${base} border-accent bg-accent/10 text-accent hover:bg-accent/20 ${iconOnly ? 'min-w-8' : ''}`}>
         <Label icon="🔍" full={deepLabel} short="Research" variant={variant} />
       </button>

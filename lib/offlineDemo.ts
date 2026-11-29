@@ -86,6 +86,25 @@ export function demoRows(instruments: Pick<Instrument, 'symbol' | 'sector'>[], n
   return rows;
 }
 
+/** Demo tick stream cadence (ms) — hooks/useMarket.ts steps every demo quote once per interval while Demo mode is on. */
+export const DEMO_TICK_MS = 1500;
+/** per-step noise as a fraction of the anchor, and the pull back toward it (keeps the walk smooth and mean-reverting) */
+const STEP_NOISE = 0.0007;
+const STEP_PULL = 0.03;
+/**
+ * One step of the simulated tick stream — PURE and deterministic in (symbol, seq): a smooth mean-reverting walk around `anchor`
+ * (cachedRealPrice ?? baselinePrice), hard-clamped to anchor ±bandPct %. It never reads or writes the stored anchors / snapshots.
+ */
+export function demoStep(symbol: string, price: number, anchor: number, seq: number, bandPct = INTRADAY_BAND_PCT, isIndex = false): number {
+  if (!(anchor > 0) || !(price > 0)) return price;
+  const r = rng(hash32(`${symbol}#${seq}`));
+  const noise = r() + r() - 1; // triangular −1…1: mostly small steps
+  const next = price + (anchor - price) * STEP_PULL + anchor * STEP_NOISE * noise;
+  const lo = anchor * (1 - bandPct / 100), hi = anchor * (1 + bandPct / 100);
+  const c = Math.min(hi, Math.max(lo, next));
+  return isIndex ? Math.round(c * 100) / 100 : Math.min(hi, Math.max(lo, tick(c)));
+}
+
 /** One quote row for a single symbol (used for symbols a saved snapshot does not contain). */
 export const demoRowFor = (symbol: string, now: number, anchors?: Anchors, sector = ''): YahooRow => demoRows([{ symbol, sector }], now, false, anchors)[0];
 

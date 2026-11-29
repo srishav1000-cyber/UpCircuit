@@ -23,6 +23,8 @@ interface Props {
   instruments: Instrument[];
   /** budget cards open the stock's chart */
   onOpenChart: (symbol: string) => void;
+  /** Demo mode: the prices on screen are anchored demo prices, not verified session prices */
+  demo?: boolean;
 }
 
 function SummaryCard({ title, value, sub, subClass, children }: { title: string; value: string; sub?: string; subClass?: string; children?: React.ReactNode }) {
@@ -82,7 +84,7 @@ function MoverTable({ title, rows, kind, onOpen }: { title: string; rows: Quote[
 }
 
 /** Angel One–style discovery home: market summary, movers by market-cap bucket, news with sentiment. */
-export function HomePage({ engine, news, newsError, onOpenStock, instruments, onOpenChart }: Props) {
+export function HomePage({ engine, news, newsError, onOpenStock, instruments, onOpenChart, demo = false }: Props) {
   const [cap, setCap] = useState<CapFilter>('All');
   const [sector, setSector] = useState<SectorId | null>(null);
   const all = Array.from(engine.quotes.values());
@@ -152,7 +154,7 @@ export function HomePage({ engine, news, newsError, onOpenStock, instruments, on
               </button>
             ))}
           </div>
-          <Badge className="ml-auto" tone="muted">Verified session prices</Badge>
+          <Badge className="ml-auto" tone={demo ? 'warn' : 'muted'}>{demo ? 'Anchored demo prices' : 'Verified session prices'}</Badge>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">

@@ -320,7 +320,7 @@ function Terminal() {
 
   // price alerts are checked on every market render
   useEffect(() => {
-    const fired = priceAlerts.evaluate((s) => engine.touch(s)?.ltp);
+    const fired = priceAlerts.evaluate((s) => (engine.fallback.has(s) ? undefined : engine.touch(s)?.ltp)); // simulated (demo) prices never fire alerts
     fired.forEach((a) => flash(`🔔 ${a.symbol} ${a.dir === 'above' ? 'rose to' : 'fell to'} ₹${fmt(a.triggeredPrice ?? a.target)} — your alert at ₹${fmt(a.target)}`, 9000));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
@@ -403,7 +403,7 @@ function Terminal() {
         <CircuitBanner alerts={engine.alerts} onSelect={openStock} />
         <OfflineBanner info={offline} onRetry={retryData} onDemo={setDataDemo} />
         <Navbar
-          dataMode={{ demo: dataDemo, onChange: setDataDemo }}
+          dataMode={{ demo: dataDemo, stream: offline?.kind === 'demo', onChange: setDataDemo }}
           view={view}
           onView={setView}
           showCompliance
@@ -448,7 +448,7 @@ function Terminal() {
         <WidgetBoundary name="Compliance & Surveillance desk" resetKey={symbol}><ComplianceWorkspace desk={{ engine, symbol, version, instruments, onSwitchSymbol: setSymbol }} feed={{ conn, mode, reason: liveReason, getLastTickAt }} cloud={cloud} userId={cloudUser} role={appRole} onOpenStock={openStock} backtestSymbols={circuitSymbols.slice(0, 20)} /></WidgetBoundary>
       ) : view === 'home' ? (
         <main className="flex-1">
-          <WidgetBoundary name="Discovery Hub" resetKey={view}><HomePage engine={engine} news={news} newsError={newsError} onOpenStock={openStock} instruments={instruments} onOpenChart={openChart} /></WidgetBoundary>
+          <WidgetBoundary name="Discovery Hub" resetKey={view}><HomePage engine={engine} news={news} newsError={newsError} onOpenStock={openStock} instruments={instruments} onOpenChart={openChart} demo={offline?.kind === 'demo'} /></WidgetBoundary>
         </main>
       ) : (
         <main className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(400px,1fr)]">
@@ -464,7 +464,7 @@ function Terminal() {
               onToggleFavorite={toggleWatchlist}
               onSetAlert={setAlert}
               activeAlerts={activeAlerts}
-              live={mode === 'live'}
+              live={mode === 'live' || offline?.kind === 'demo'}
               index={chartIndex ? engine.indices.find((i) => i.id === chartIndex) ?? null : null}
             />
             </WidgetBoundary>

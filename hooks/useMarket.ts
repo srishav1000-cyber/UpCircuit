@@ -9,8 +9,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { Replayer, TickSampler, buildReplay, tradingDateOf, type TickRow } from '@/lib/offmarketSimulation';
 import type { Candle, Instrument, Timeframe } from '@/lib/types';
 import type { YahooRow } from '@/lib/yahooData';
-import { demoBars, demoRows, lastSessionClose, type OfflineInfo } from '@/lib/offlineDemo';
-import { loadAnchors, saveAnchors, type Anchors } from '@/lib/priceAnchors';
+import { DEMO_TICK_MS, demoBars, demoRows, demoStep, lastSessionClose, type OfflineInfo } from '@/lib/offlineDemo';
+import { anchorPrice, loadAnchors, saveAnchors, type Anchors } from '@/lib/priceAnchors';
 
 const DEMO_KEY = 'upcircuit_demo_mode';
 
@@ -142,6 +142,30 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   useEffect(() => {
     try { if (sessionStorage.getItem(DEMO_KEY) === '1') setDemoRef.current(true); } catch { /* ignore */ }
   }, []);
+
+  /* ── simulated tick stream: ONLY while Demo mode / the all-demo fallback is on; the interval is cleared the moment it ends ── */
+  const demoStream = offline?.kind === 'demo';
+  useEffect(() => {
+    if (!demoStream) return;
+    let seq = 0;
+    const id = setInterval(() => {
+      const now = Date.now();
+      const ts = lastSessionClose(now) - 30_000; // inside the last demo bar: the active candle moves, no phantom weekend bar is created
+      const A = getAnchors();
+      seq++;
+      for (const key of [...engine.fallback]) {
+        if (key.startsWith('idx:')) {
+          const ix = engine.indices.find((i) => i.id === key.slice(4));
+          if (ix) engine.demoIndexTick(ix.id, demoStep(ix.id, ix.value, anchorPrice(ix.id, A), seq, 0.9, true), ts);
+        } else {
+          const q = engine.quotes.get(key);
+          if (q) engine.demoTick(key, demoStep(key, q.ltp, anchorPrice(key, A, engine.master.get(key)?.sector ?? ''), seq), ts);
+        }
+      }
+      bump(); // simulated prices never come through the (market-closed-frozen) tick pump
+    }, DEMO_TICK_MS);
+    return () => clearInterval(id);
+  }, [engine, demoStream, getAnchors]);
 
   const watchKey = watch.join(',');
   const focusKey = focus.join(',');
