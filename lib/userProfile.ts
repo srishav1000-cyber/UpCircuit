@@ -51,3 +51,17 @@ export async function loadUserProfile(base: string, anonKey: string, token: stri
 
 /** browser-only (demo / virtual) accounts keep the same fields in localStorage */
 export const localProfileKey = (userId: string) => `upcircuit:user-profile:${userId}`;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const isEmail = (s: string) => EMAIL_RE.test(s.trim());
+/** accounts created by the free virtual-SMS sign-in carry a placeholder address that is not a real inbox */
+export const hasRealEmail = (email?: string) => !!email && !/@mobile\.virtual$/i.test(email);
+
+/** which optional onboarding fields to ask, from how the user signed in: Mobile OTP → ask e-mail/Gmail only; E-mail / Google → ask mobile only */
+export function onboardingFields(u: { email?: string; phone?: string; phoneVerified?: boolean } | null | undefined): { mobile: boolean; email: boolean } {
+  const phone = !!u?.phone && u.phoneVerified !== false;
+  const email = hasRealEmail(u?.email);
+  if (email) return { mobile: !phone, email: false };
+  if (phone) return { mobile: false, email: true };
+  return { mobile: true, email: true };
+}

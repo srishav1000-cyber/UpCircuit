@@ -467,13 +467,13 @@ test('user_profiles: payload, RLS migration, first-login onboarding, Gmail, phon
   assert.match(read('components/SettingsModal.tsx'), /data-testid="gmail-link"/); assert.match(read('components/SettingsModal.tsx'), /Connect Gmail/);
 });
 
-test('hit stack removed; simulator status bar; Enhanced/Classic auth toggle; navbar inline search; unified cap counts', () => {
+test('hit stack removed; simulator status bar; auth screen; navbar inline search; unified cap counts', () => {
   assert.equal(existsSync('components/CircuitHitStack.tsx'), false);
   assert.match(read('app/page.tsx'), /<SimulatorStatusBar/); assert.match(read('components/SimulatorStatusBar.tsx'), /Open Hit Log/); assert.match(read('components/SimulatorStatusBar.tsx'), /left-1\/2/);
   assert.equal(simProgress(0), 0); assert.equal(simProgress(8000), 50); assert.equal(simProgress(99_999), 100);
   assert.equal(chimeLabel(false, 'default'), 'muted'); assert.match(chimeLabel(true, 'default'), /siren/); assert.equal(chimeLabel(true, 'arpeggio'), 'arpeggio');
-  const a = read('components/AuthScreen.tsx');
-  for (const t of ['auth-layout-toggle', 'auth-layout-${l}', 'New to UpCircuit?', 'Create an account', 'AUTH_LAYOUT_KEY', "layout === 'classic'"]) assert.ok(a.includes(t), t);
+  const a_ = read('components/AuthScreen.tsx');
+  for (const t of ['New to UpCircuit?', 'Create an account', 'auth-new-account']) assert.ok(a_.includes(t), t);
   const nav = read('components/Navbar.tsx'); assert.match(nav, /data-testid="menu-search-input"/); assert.match(nav, /Deep Research/); assert.match(nav, /Set Price Alert/);
   assert.match(read('app/page.tsx'), /onChangeSymbol=\{setSymbol\}/);
   // the same stocks in Live (real LTP) and Demo (LTP within ±1.8 % of the anchor) → identical tier counts
@@ -486,4 +486,28 @@ test('hit stack removed; simulator status bar; Enhanced/Classic auth toggle; nav
   const st = new Map(); capTier('Z', 31_000, st); assert.equal(capTier('Z', 29_500, st), 'Mid', 'inside hysteresis'); assert.equal(capTier('Z', 25_000, st), 'Small', 'clearly below');
   assert.equal(universeTooltip(258, 8138), '258 tracked liquid equities · Search all 8,138 NSE+BSE stocks above');
   assert.match(read('components/HomePage.tsx'), /universeTooltip/);
+});
+
+// ── Polish v3 ──
+import { hasRealEmail, onboardingFields } from '../lib/userProfile';
+
+test('onboarding asks only for the field the sign-in method did not supply', () => {
+  assert.deepEqual(onboardingFields({ phone: '+919876543210', phoneVerified: true, email: 'm919876543210@mobile.virtual' }), { mobile: false, email: true }, 'Mobile OTP → name + email/Gmail');
+  assert.deepEqual(onboardingFields({ phone: '+919876543210', phoneVerified: true }), { mobile: false, email: true });
+  assert.deepEqual(onboardingFields({ email: 'test003@gmail.com' }), { mobile: true, email: false }, 'Email / Google → name + mobile');
+  assert.deepEqual(onboardingFields({ email: 'a@b.com', phone: '+919876543210', phoneVerified: true }), { mobile: false, email: false }, 'has both → name only');
+  assert.deepEqual(onboardingFields({}), { mobile: true, email: true }); assert.deepEqual(onboardingFields(null), { mobile: true, email: true });
+  assert.equal(hasRealEmail('m1@mobile.virtual'), false); assert.equal(hasRealEmail('x@gmail.com'), true);
+  const o = read('components/ProfileOnboarding.tsx');
+  assert.match(o, /ask\.mobile && \(/); assert.match(o, /ask\.email && \(/); assert.match(o, /Email \/ Gmail ID/); assert.match(o, /onboardingFields\(user\)/);
+});
+
+test('auth screen: no Enhanced/Classic toggle, stacked non-overlapping labels; Settings spacing + Change Gmail ID', () => {
+  const a = read('components/AuthScreen.tsx');
+  assert.doesNotMatch(a, /Enhanced|Classic|auth-layout|AUTH_LAYOUT/i);
+  assert.doesNotMatch(a, /peer-placeholder-shown|peer-focus|placeholder:text-transparent/, 'no floating labels');
+  for (const id of ['auth-email', 'auth-password']) assert.match(a, new RegExp(`<label htmlFor="${id}" className=\\{lbl\\}>`));
+  assert.match(a, /const lbl = '[^']*mb-1 block/);
+  const st = read('components/SettingsModal.tsx');
+  assert.match(st, /id="settings-panel"[^>]*pt-5/); assert.match(st, /data-testid="gmail-change"/); assert.match(st, /Change Gmail ID/); assert.match(st, /verifiedGmail && !changing/);
 });

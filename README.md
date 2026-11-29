@@ -246,5 +246,9 @@ Rules: demo data never raises a circuit alert, is never e-mailed / pushed / logg
 - Hit cards no longer overlay the terminal; hits live in the Circuit Hit Log (top bar + Surveillance card). While the ⚡ simulator runs, a top-centre status bar (progress, alarm sound, **Open Hit Log**) shows on every screen.
 - `user_profiles` (`supabase/migrations/20261129_user_profiles.sql`, also in `schema.sql`; RLS own-row): name, e-mail, Gmail ID, verified mobile, watchlist. First sign-in without a name shows an onboarding modal. **Run the migration before deploying** — without it the app still works and saves locally.
 - **Delete Account** needs `DELETE` typed in capitals; `delete_my_data()` / the purge fallback also erase `user_profiles`.
-- Auth screen: Enhanced (default) / Classic toggle, remembered per browser.
+- Auth screen: single Log In / Create-account layout with stacked labels (never overlap typed or autofilled text).
 - Top-right symbol dropdown has an inline search; Large/Mid/Small counts use sticky tiers (`lib/capTier.ts`) so they match across Live / Saved / Demo.
+
+## Week 12 — polish v3
+- Onboarding asks only what is missing: Mobile OTP sign-in → Full Name + Email/Gmail; Email/Google sign-in → Full Name + Mobile.
+- Settings: tab panel has top padding; a Google-verified Gmail ID collapses behind **Change Gmail ID**.

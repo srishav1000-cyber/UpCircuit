@@ -178,6 +178,7 @@ function GmailLink() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   if (!user) return null;
   const googleLinked = !!user.providers?.includes('google');
   const save = async () => {
@@ -190,6 +191,7 @@ function GmailLink() {
     if (!r.ok) return setErr(r.error);
     setOk(r.synced ? 'Gmail ID saved to your profile.' : 'Gmail ID saved on this device.');
     setVal('');
+    setChanging(false);
   };
   // a Google identity on a @gmail.com account IS the verified Gmail ID
   const verifiedGmail = googleLinked && isGmail(user.email) ? user.email : user.gmailVerified ? user.gmail : undefined;
@@ -200,12 +202,19 @@ function GmailLink() {
         {verifiedGmail ? <span className="rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up" data-testid="gmail-status">✓ VERIFIED</span> : <span className="rounded bg-line px-1.5 py-0.5 text-[10px] font-bold text-muted" data-testid="gmail-status">{user.gmail ? 'SAVED · NOT VERIFIED' : 'NOT SET'}</span>}
       </div>
       {(verifiedGmail ?? user.gmail) && <div className="mt-1 text-sm text-ink" data-testid="gmail-current">{verifiedGmail ?? user.gmail}</div>}
-      <div className="mt-2 flex flex-wrap gap-2">
+      {verifiedGmail && !changing ? (
+        <button type="button" className={`${btn} mt-3`} data-testid="gmail-change" onClick={() => { setChanging(true); setOk(''); setErr(''); }}>Change Gmail ID</button>
+      ) : (
+        <>
+      <div className="mt-3 flex flex-wrap gap-2">
         <input value={val} onChange={(e) => setVal(e.target.value)} type="email" placeholder="name@gmail.com" aria-label="Gmail ID" data-testid="gmail-input" className="min-w-[12rem] flex-1 rounded-md border border-line bg-transparent px-3 py-1.5 text-[13px] text-ink outline-none focus:border-accent" />
         <button type="button" className={primary} disabled={busy} data-testid="gmail-save" onClick={() => void save()}>{busy ? 'Saving…' : 'Save Gmail ID'}</button>
         {!googleLinked && backend === 'supabase' && <button type="button" className={btn} data-testid="gmail-connect" onClick={async () => { setErr(''); const r = await linkGoogle('/settings'); if (r.error && !/Redirecting/.test(r.error)) setErr(r.error); }}>Connect Gmail (Google)</button>}
       </div>
-      <p className="mt-1 text-[11px] text-muted">A typed Gmail ID is saved but unverified; connecting Google verifies it.</p>
+        {changing && <button type="button" className={`${btn} mt-2`} data-testid="gmail-change-cancel" onClick={() => { setChanging(false); setVal(''); setErr(''); }}>Cancel</button>}
+        </>
+      )}
+      {!(verifiedGmail && !changing) && <p className="mt-1 text-[11px] text-muted">A typed Gmail ID is saved but unverified; connecting Google verifies it.</p>}
       {ok && <p role="status" data-testid="gmail-ok" className="mt-2 rounded-md bg-up/10 px-3 py-2 text-[12px] text-up">{ok}</p>}
       {err && <p role="alert" data-testid="gmail-error" className="mt-2 rounded-md bg-down/10 px-3 py-2 text-[12px] text-down">{err}</p>}
     </section>
@@ -541,7 +550,7 @@ export function SettingsModal({ onClose, initialTab = 'profile', inline = false,
           </button>
         ))}
       </div>
-      <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-4">{body[tab]}</div>
+      <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`} className="min-h-0 flex-1 scroll-pt-4 overflow-y-auto px-4 pb-4 pt-5">{body[tab]}</div>
     </div>
   );
   if (inline) return shell;

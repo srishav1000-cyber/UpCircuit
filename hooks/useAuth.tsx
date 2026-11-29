@@ -45,7 +45,7 @@ interface Ctx {
 }
 
 export const AuthCtx = createContext<Ctx | null>(null);
-import { buildProfilePayload, loadUserProfile, localProfileKey, saveUserProfile, type ProfilePatch } from '@/lib/userProfile';
+import { buildProfilePayload, hasRealEmail, loadUserProfile, localProfileKey, saveUserProfile, type ProfilePatch } from '@/lib/userProfile';
 
 const REQUIRED = process.env.NEXT_PUBLIC_AUTH_REQUIRED !== 'false';
 const GUEST: User = { id: 'guest', email: 'guest@local', role: 'retail', plan: 'full' };
@@ -128,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!env) return { ok: true, synced: false };
     const token = await be.current?.accessToken().catch(() => null);
     if (!token) return { ok: true, synced: false };
-    const r = await saveUserProfile(env.base, env.key, token, buildProfilePayload(u.id, { ...patch, email: u.email }));
+    const r = await saveUserProfile(env.base, env.key, token, buildProfilePayload(u.id, { ...patch, email: patch.email ?? (hasRealEmail(u.email) ? u.email : undefined) }));
     return r.ok ? { ok: true, synced: true } : { ok: false, error: r.status === 404 ? 'The user_profiles table is missing — run supabase/migrations/20261129_user_profiles.sql.' : 'Saved on this device, but the cloud profile could not be updated.' };
   }, [put]);
 
