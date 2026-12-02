@@ -16,7 +16,7 @@ export const ANCHOR_CLAMP_PCT = 2;
 /** Presenter-supplied late-November-2026 reference levels (₹). Edit here if your reference date differs. */
 export const BASELINE: Record<string, number> = {
   RELIANCE: 1361, TCS: 4150, INFY: 1880, HDFCBANK: 1740, ICICIBANK: 1290, BHARTIARTL: 1580, SBIN: 825, ITC: 475, LT: 3590, HINDUNILVR: 2480,
-  NIFTY: 25400, SENSEX: 83000, BANKNIFTY: 57500, INDIAVIX: 13.5,
+  NIFTY: 25663.32, SENSEX: 83217.76, BANKNIFTY: 63022.34, INDIAVIX: 16.49,
 };
 
 /** price band (₹) by sector keyword for symbols with no entry above: seeded, deterministic, and realistic for NSE large / mid caps */
@@ -89,3 +89,18 @@ export const anchorPrice = (symbol: string, anchors: Anchors | undefined, sector
 
 /** keep `price` within ±pct % of `anchor` */
 export const clampToAnchor = (price: number, anchor: number, pct = ANCHOR_CLAMP_PCT): number => Math.min(anchor * (1 + pct / 100), Math.max(anchor * (1 - pct / 100), price));
+
+let pending: Anchors | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+export const ANCHOR_WRITE_MS = 8_000;
+/** Debounced persistence: at most one localStorage write per ANCHOR_WRITE_MS no matter how often it is called (latest map wins). */
+export function scheduleAnchorSave(next: Anchors, delay = ANCHOR_WRITE_MS): void {
+  pending = next;
+  if (timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    const v = pending; pending = null;
+    if (!v) return;
+    try { localStorage.setItem(ANCHOR_KEY, JSON.stringify(v)); } catch { /* storage blocked / full */ }
+  }, delay);
+}

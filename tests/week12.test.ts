@@ -226,7 +226,7 @@ test('weekend / empty-feed auto-fallback: an engine that got nothing from Yahoo 
   // wiring: threshold is 1 miss off-market / 2 while open / immediate when the browser is offline; gap-fill + Live/Demo switch + anchors persistence
   const hook = read('hooks/useMarket.ts');
   assert.match(hook, /navigator\.onLine === false/); assert.match(hook, /isMarketOpen\(Date\.now\(\)\) \? 2 : 1/);
-  assert.match(hook, /fillGaps\(/); assert.match(hook, /saveAnchors\(/); assert.match(hook, /forceFallback\(/); assert.match(hook, /demo, setDemo/);
+  assert.match(hook, /fillGaps\(/); assert.match(hook, /scheduleAnchorSave\(/); assert.match(hook, /forceFallback\(/); assert.match(hook, /demo, setDemo/);
   assert.match(hook, /reason: 'gaps'/); assert.match(hook, /reason: 'manual'/);
   assert.match(read('lib/offlineDemo.ts'), /anchorPrice\(/);
 });
@@ -510,4 +510,35 @@ test('auth screen: no Enhanced/Classic toggle, stacked non-overlapping labels; S
   assert.match(a, /const lbl = '[^']*mb-1 block/);
   const st = read('components/SettingsModal.tsx');
   assert.match(st, /id="settings-panel"[^>]*pt-5/); assert.match(st, /data-testid="gmail-change"/); assert.match(st, /Change Gmail ID/); assert.match(st, /verifiedGmail && !changing/);
+});
+
+// ── Demo indices on tick 0 + click-lag fixes ──
+import { ANCHOR_WRITE_MS, scheduleAnchorSave } from '../lib/priceAnchors';
+import { demoRows as demoRowsFor } from '../lib/offlineDemo';
+
+test('demo indices populate on tick 0, even right after a live index tick', () => {
+  assert.deepEqual([BASELINE.NIFTY, BASELINE.SENSEX, BASELINE.BANKNIFTY, BASELINE.INDIAVIX], [25663.32, 83217.76, 63022.34, 16.49]);
+  const e = new MarketEngine(SEED_INSTRUMENTS);
+  const now = Date.now();
+  e.forceFallback(demoRowsFor([], now, true, {}), now);
+  assert.ok(e.indices.every((i) => i.loaded && i.value > 0 && i.prev > 0), 'all four loaded from baselines');
+  e.dropFallback(); e.applyIndexTick('NIFTY', 25000, 24900); // a live tick < 60 s ago used to leave NIFTY on "loading" after Live → Demo
+  e.forceFallback(demoRowsFor([], now, true, {}), now);
+  assert.ok(e.indices.every((i) => i.loaded), 'NIFTY not stuck loading');
+  const cached = demoRowsFor([], now, true, { NIFTY: { p: 26000, t: now } }).find((r) => r.symbol === 'NIFTY');
+  assert.equal(cached?.prevClose, 26000, 'cached anchor beats the baseline');
+  assert.match(read('hooks/useMarket.ts'), /useIsoLayoutEffect\(\(\) => \{\s*try \{ if \(sessionStorage\.getItem\(DEMO_KEY\)/);
+});
+
+test('click responsiveness: transitions, debounced anchor writes', async () => {
+  const pg = read('app/page.tsx');
+  for (const t of ['startTransition(() => setViewNow(v))', 'startTransition(() => setSymbolNow(s))', 'startTransition(() => setPersonaNow(x))']) assert.ok(pg.includes(t), t);
+  assert.match(read('hooks/useMarket.ts'), /scheduleAnchorSave\(/); assert.doesNotMatch(read('hooks/useMarket.ts'), /\bsaveAnchors\(/, 'no synchronous anchor serialisation on the hot path');
+  const ls = new Map<string, string>(); let writes = 0;
+  (globalThis as unknown as { localStorage: Storage }).localStorage = { getItem: (k: string) => ls.get(k) ?? null, setItem: (k: string, v: string) => { writes++; ls.set(k, v); }, removeItem: () => {}, clear: () => {}, key: () => null, length: 0 } as Storage;
+  for (let i = 0; i < 50; i++) scheduleAnchorSave({ X: { p: 100 + i, t: i + 1 } }, 20);
+  assert.equal(writes, 0, 'nothing written synchronously');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(writes, 1, '50 calls → one write'); assert.match([...ls.values()][0], /"p":149/, 'latest wins');
+  assert.ok(ANCHOR_WRITE_MS >= 5000 && ANCHOR_WRITE_MS <= 10000);
 });

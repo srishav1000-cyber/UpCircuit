@@ -2,7 +2,7 @@
 
 import { createFramePump, DOM_BATCH_MS, FREEZE_SETTLE_MS, isFrozen } from '@/lib/frameScheduler';
 import { loadSnapshot, saveSnapshot } from '@/lib/snapshotCache';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { MarketEngine, isMarketOpen, isStreamWindow, type FeedConn, type FeedMode, type LiveReason } from '@/lib/market';
 import { DirectSmartApiStream, toEngineTick, type Listing, type MarketTick } from '@/lib/smartapiDirect';
 import { useAuth } from '@/hooks/useAuth';
@@ -10,9 +10,10 @@ import { Replayer, TickSampler, buildReplay, tradingDateOf, type TickRow } from 
 import type { Candle, Instrument, Timeframe } from '@/lib/types';
 import type { YahooRow } from '@/lib/yahooData';
 import { DEMO_TICK_MS, demoBars, demoRows, demoStep, lastSessionClose, type OfflineInfo } from '@/lib/offlineDemo';
-import { anchorPrice, loadAnchors, saveAnchors, type Anchors } from '@/lib/priceAnchors';
+import { anchorPrice, loadAnchors, mergeAnchors, scheduleAnchorSave, type Anchors } from '@/lib/priceAnchors';
 
 const DEMO_KEY = 'upcircuit_demo_mode';
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /** Public SmartAPI API key (build-time). Unset → the browser never opens the socket and the app runs on delayed Yahoo data. */
 const API_KEY = process.env.NEXT_PUBLIC_SMARTAPI_API_KEY;
@@ -118,7 +119,11 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
       if (on) {
         // remember the real prices on screen first: they become the anchors of the demo data
         const rows = engine.snapshotRows();
-        if (rows.length) anchorsRef.current = saveAnchors(rows, now, getAnchors());
+        if (rows.length) {
+          // in-memory merge now (the demo rows need it); the localStorage write is deferred so the Demo click paints immediately
+          anchorsRef.current = mergeAnchors(getAnchors(), rows, now);
+          scheduleAnchorSave(anchorsRef.current);
+        }
         engine.clearHistory();
         demoHist.current.clear();
         const want = uniq([selRef.current, ...focusRef.current, ...watchRef.current, ...engine.wantedQuotes(), ...seedRef.current, ...engine.quotes.keys()]);
@@ -139,7 +144,8 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
   );
   const setDemoRef = useRef(setDemo);
   setDemoRef.current = setDemo;
-  useEffect(() => {
+  // layout effect: a remembered Demo session is applied BEFORE first paint, so the index cards never flash "loading"
+  useIsoLayoutEffect(() => {
     try { if (sessionStorage.getItem(DEMO_KEY) === '1') setDemoRef.current(true); } catch { /* ignore */ }
   }, []);
 
@@ -237,7 +243,7 @@ export function useMarket(universe: Instrument[], selected: string, watch: strin
           lastSave = Date.now();
           const rows = engine.snapshotRows();
           saveSnapshot(rows);
-          if (rows.length) anchorsRef.current = saveAnchors(rows, lastSave, getAnchors()); // every real quote / close becomes a price anchor
+          if (rows.length) { anchorsRef.current = mergeAnchors(getAnchors(), rows, lastSave); scheduleAnchorSave(anchorsRef.current); } // every real quote / close becomes a price anchor (debounced write)
         }
         if (Date.now() - lastSeed > 60_000) {
           lastSeed = Date.now();

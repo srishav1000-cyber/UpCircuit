@@ -352,7 +352,8 @@ export class MarketEngine {
   /** Presenter's Demo switch: REPLACE the quotes of `rows` with anchored demo rows (flagged as fallback, never saved). */
   forceFallback(rows: YahooRow[], t: number) {
     for (const r of rows) if (!r.isIndex) this.quotes.delete(r.symbol);
-    for (const r of rows) if (r.isIndex) this.fallback.delete(`idx:${r.symbol}`);
+    // a live index tick < 60 s old would make ingestIndex() skip the demo row and leave the card on "loading" after Live → Demo
+    for (const r of rows) if (r.isIndex) { this.fallback.delete(`idx:${r.symbol}`); this.liveAt.delete(r.symbol); }
     this.indices.forEach((ix) => { if (this.fallback.has(`idx:${ix.id}`) || rows.some((r) => r.isIndex && r.symbol === ix.id)) ix.loaded = false; });
     return this.ingestFallback(rows, t);
   }

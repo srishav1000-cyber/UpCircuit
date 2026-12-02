@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AskButton, FeedBadge, Navbar, type View } from '@/components/Navbar';
 import { AnalysisActions } from '@/components/AnalysisActions';
 import { AskUpCircuitDrawer, type AskRequest } from '@/components/AskUpCircuitDrawer';
@@ -129,8 +129,11 @@ function Terminal() {
 
   // the app opens on the Angel One-style Discovery Hub; persona lenses are chosen from the Navbar dropdown
   const initial = useMemo(() => initialNav(), []);
-  const [view, setView] = useState<View>(initial.view);
-  const [persona, setPersonaRaw] = useState<Persona>(() => coerceRole(user?.plan, user?.role));
+  // Tab / lens / symbol switches are transitions: the click paints at once, the heavy chart / screener / analytics re-render happens in the background
+  const [view, setViewNow] = useState<View>(initial.view);
+  const setView = useCallback((v: View) => startTransition(() => setViewNow(v)), []);
+  const [persona, setPersonaNow] = useState<Persona>(() => coerceRole(user?.plan, user?.role));
+  const setPersonaRaw = useCallback((x: Persona) => startTransition(() => setPersonaNow(x)), []);
   /** plan gate: a locked role opens the plans dialog instead of switching; allowed switches are saved as the primary role */
   const setPersona = useCallback(
     (x: Persona) => {
@@ -140,11 +143,14 @@ function Terminal() {
     },
     [user, updateAccount],
   );
-  const [symbol, setSymbol] = useState(initial.symbol);
+  const [symbol, setSymbolNow] = useState(initial.symbol);
+  const setSymbol = useCallback((s: string) => startTransition(() => setSymbolNow(s)), []);
   /** when set, the terminal charts this index (engine id) instead of `symbol` */
   /** right-hand panel of the terminal: the inspected stock's fundamentals, or the persona dashboard */
-  const [panel, setPanel] = useState<'overview' | 'dashboard'>('overview');
-  const [chartIndex, setChartIndex] = useState<string | null>(null);
+  const [panel, setPanelNow] = useState<'overview' | 'dashboard'>('overview');
+  const setPanel = useCallback((v: 'overview' | 'dashboard') => startTransition(() => setPanelNow(v)), []);
+  const [chartIndex, setChartIndexNow] = useState<string | null>(null);
+  const setChartIndex = useCallback((v: string | null) => startTransition(() => setChartIndexNow(v)), []);
   const [research, setResearch] = useState<string | null>(null);
   const [ui, patchUi] = useUi();                                     // chart timeframe + indicators: synced to the account (hooks/useUiPrefs)
   useUiSync();
